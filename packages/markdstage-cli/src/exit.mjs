@@ -30,6 +30,7 @@ const DECK_ERROR_CODES = new Set([
   "slide_out_of_range",
   "theme_file_not_found",
   "too_many_slides",
+  "unsupported_for_document",
   "workspace_not_found",
 ]);
 

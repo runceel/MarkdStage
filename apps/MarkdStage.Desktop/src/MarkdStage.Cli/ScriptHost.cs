@@ -155,7 +155,7 @@ internal sealed class ScriptHost : IAsyncDisposable
         "usage_error" => 1,
         "empty_markdown" or "file_not_found" or "file_too_large" or "invalid_input" or "invalid_markdown_path"
             or "invalid_output_path" or "invalid_theme_file" or "io_failed" or "no_deck" or "path_outside_workspace"
-            or "slide_out_of_range" or "theme_file_not_found" or "too_many_slides" => 2,
+            or "slide_out_of_range" or "theme_file_not_found" or "too_many_slides" or "unsupported_for_document" => 2,
         "browser_not_found" or "browser_automation_unavailable" or "webview2_unavailable" => 3,
         _ => code.EndsWith("browser_not_found", StringComparison.Ordinal) ? 3 : 4
     };

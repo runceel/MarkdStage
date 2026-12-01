@@ -20,6 +20,9 @@ public sealed record PresentationSnapshot(
     public IReadOnlyList<int> RevealTotals { get; init; } = [];
     public int RevealStep { get; init; }
     public int RevealTotal { get; init; }
+    // "document" opts into the A4 document flow (ADR 0012); slide-only actions are rejected.
+    public string Format { get; init; } = "slides";
+    public bool IsDocument => string.Equals(Format, "document", StringComparison.Ordinal);
     public int Total => Slides.Count;
 
     public string CurrentMarkdown =>

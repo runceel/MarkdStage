@@ -23,6 +23,38 @@ Put `---` on its own line after a blank line:
 
 A separator inside a fenced code block is treated as code, not as a new slide.
 
+## Write an A4 document instead of slides
+
+Add `format: document` to the leading front matter when a file should be a
+readable A4 portrait document rather than a deck:
+
+```markdown
+---
+format: document
+title: Design review
+---
+
+# Design review
+
+Introduction.
+
+---
+
+This text follows a horizontal rule, not a new slide.
+```
+
+In document mode, normal Markdown rules apply: `---` is a horizontal rule or a
+setext heading underline and never starts a slide. Only the leading front matter
+selects the mode. Slide-only settings such as `layout`, `size`,
+`background-image`, page footers, the automatic back cover, and reveal
+directives do not apply. Themes, code, tables, images, Mermaid, Architecture
+DSL, Archify, and Adaptive Cards render with the same shared renderer;
+Architecture diagrams keep their 16:9 canvas scaled to the page width.
+
+The preview is one continuous A4-width page that you scroll. It does not show
+printed page boundaries; see [Export PDF](presenting-and-export.md#export-pdf)
+for pagination. Files without `format: document` remain slide decks.
+
 ## Configure the deck with front matter
 
 Leading front matter provides shared deck settings:
@@ -43,6 +75,7 @@ Each slide can also have its own front matter. Slide values override deck values
 | Key | Purpose |
 | --- | --- |
 | `title` | Browser or document title |
+| `format` | `document` for an A4 document; omit for slides (leading front matter only) |
 | `deck` | Deck name shown in the footer |
 | `kicker` | Small label above the heading |
 | `page` / `total` | Explicit page information |

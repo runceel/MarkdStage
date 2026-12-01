@@ -324,6 +324,44 @@ To have MarkdStage read and split a workspace Markdown file from chat, pass
 `sourcePath` to `open_canvas`. Users can also use **More controls > Open
 Markdown** in the canvas.
 
+#### A4 document mode
+
+Set `format: document` in the leading front matter to treat the whole file as
+one A4 portrait document instead of a slide deck:
+
+```md
+---
+format: document
+title: Design review
+theme: light
+---
+
+# Design review
+
+Introduction.
+
+---
+
+Text after a horizontal rule.
+```
+
+In a document, `---` is a normal Markdown horizontal rule (or a setext heading
+underline); it never splits slides. Only the leading front matter selects the
+mode, and a document has no back cover, slide layouts, `size`, background
+images, footers, or reveal steps. Markdown, themes, code, tables, Mermaid,
+Architecture DSL, Archify, and Adaptive Cards use the same shared renderer.
+Architecture diagrams keep their 1280x720 coordinate canvas and scale down to
+the page width, including any empty canvas area.
+
+The preview is one continuous A4-width page that scales down to fit narrow
+panes. PDF export prints A4 portrait pages and Chromium chooses page breaks
+automatically, so the preview does not show exact page boundaries. PowerPoint
+export, PNG capture, 16:9 layout inspection, and presenter/audience views are
+slide-only: they are hidden in the UI and rejected with the
+`unsupported_for_document` error instead of producing slide output. Pass a
+document to the Canvas `slides` input as a single Markdown string. Without
+`format: document`, files remain slide decks exactly as before.
+
 #### Click-driven incremental reveals
 
 An HTML comment opts in only the immediately following supported block;

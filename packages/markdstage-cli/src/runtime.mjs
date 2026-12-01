@@ -52,6 +52,7 @@ const [
   preflightValidation,
   outputReport,
   viewModes,
+  documentMode,
 ] = await Promise.all([
   load("runtime/errors.mjs"),
   load("runtime/deck-session.mjs"),
@@ -66,6 +67,7 @@ const [
   load("runtime/preflight-validation.mjs"),
   load("runtime/export-report.mjs"),
   load("renderer/view-mode.mjs"),
+  load("renderer/document-mode.mjs"),
 ]);
 
 export const { MarkdStageError } = errors;
@@ -94,3 +96,8 @@ export const { buildPresenterBrowserArgs } = presenterWindow;
 export const { isMarkdownPath, MARKDOWN_MAX_BYTES } = markdownFiles;
 export const { formatExportReport } = outputReport;
 export const { DEFAULT_VIEW_MODE, VIEW_MODES, parseViewMode } = viewModes;
+export const {
+  isDocumentDeck,
+  UNSUPPORTED_FOR_DOCUMENT,
+  unsupportedForDocumentMessage,
+} = documentMode;

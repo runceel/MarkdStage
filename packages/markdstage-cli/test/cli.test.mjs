@@ -69,6 +69,82 @@ const ARCHITECTURE_DECK = [
   "",
 ].join("\n");
 
+const DOCUMENT_FILE = [
+  "---",
+  "format: document",
+  "---",
+  "# Report",
+  "",
+  "Intro.",
+  "",
+  "---",
+  "",
+  "After the rule.",
+  "",
+].join("\n");
+
+test("documents validate as one fragment and reject slide-only commands with the deck exit code", async () => {
+  await withDeck(DOCUMENT_FILE, async ({ dir, file }) => {
+    const validated = capture();
+    assert.equal(await run(["validate", file, "--workspace", dir, "--json"], validated), EXIT_OK);
+    assert.equal(JSON.parse(validated.stdout()).total, 1);
+    for (const args of [
+      ["inspect", file],
+      ["capture", file],
+      ["export", file, "--output", join(dir, "slides.pptx")],
+    ]) {
+      const io = capture();
+      assert.equal(await run([...args, "--workspace", dir, "--json"], io), EXIT_DECK, args[0]);
+      const report = JSON.parse(io.stdout());
+      assert.equal(report.error, "unsupported_for_document", args[0]);
+    }
+    const io = capture();
+    io.until = Promise.resolve();
+    assert.equal(await run(["present", file, "--workspace", dir, "--no-open", "--json"], io), EXIT_DECK);
+    assert.match(io.stdout() + io.stderr(), /unsupported_for_document|not available for documents/);
+  });
+});
+
+test("the preview server refuses to launch an audience window for documents", async () => {
+  await withDeck(DOCUMENT_FILE, async ({ dir, file }) => {
+    let stop;
+    let publishUrl;
+    let spawnCount = 0;
+    const until = new Promise((resolve) => { stop = resolve; });
+    const urlReady = new Promise((resolve) => { publishUrl = resolve; });
+    const running = applicationCommand(
+      { file, workspace: dir, open: false, until },
+      {
+        print: (message) => {
+          const match = /^  url:\s+(.+)$/.exec(message);
+          if (match) publishUrl(match[1]);
+        },
+        status: () => {},
+      },
+      {
+        findChromiumBrowser: () => "browser",
+        mkdtemp: async () => "profile",
+        rm: async () => {},
+        spawn: () => { spawnCount += 1; throw new Error("must not spawn"); },
+        terminateProcessTree: async () => {},
+      },
+    );
+    try {
+      const url = await urlReady;
+      const response = await fetch(new URL("present", url), {
+        method: "POST",
+        headers: { origin: new URL(url).origin },
+      });
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).error, "unsupported_for_document");
+      assert.equal(spawnCount, 0);
+    } finally {
+      stop();
+      await running;
+    }
+  });
+});
+
 test("bare invocation uses the current directory as its workspace", async () => {
   const dir = await mkdtemp(join(tmpdir(), "markdstage-current-cli-"));
   const io = capture();

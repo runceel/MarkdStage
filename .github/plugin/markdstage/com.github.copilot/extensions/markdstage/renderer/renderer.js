@@ -41,6 +41,14 @@ import {
 } from "./scroll-view.mjs";
 import { DEFAULT_VIEW_MODE, parseViewMode } from "./view-mode.mjs";
 import { parseSlideMarkdown } from "./fenced-blocks.mjs";
+import {
+  DOCUMENT_PAGE_HEIGHT_PX,
+  DOCUMENT_PAGE_WIDTH_PX,
+  UNSUPPORTED_FOR_DOCUMENT,
+  isDocumentDeck,
+  isDocumentMarkdown,
+  unsupportedForDocumentMessage,
+} from "./document-mode.mjs";
 
 // Client-side slide renderer for the MarkdStage canvas.
 //
@@ -143,6 +151,10 @@ let architectureSaveQueue = Promise.resolve();
 // included); `autoSize` says whether it also takes part in the font auto-fit.
 let layoutTarget = null;
 let layoutFrame = 0;
+// True while the current deck is an A4 document (frontmatter `format: document`).
+let documentDeck = false;
+// Set for the duration of each createSlide call; documents never hide reveal steps.
+let documentRenderActive = false;
 // Overflow below this many pixels is treated as "it fits". Fractional line
 // heights and display scaling routinely push scrollHeight a fraction of a pixel
 // past clientHeight, which is invisible but still enough for `overflow:auto` to
@@ -479,11 +491,23 @@ function collectDeckLayout(rendered, requestedIndex) {
   };
 }
 
+// Scale the A4 page down to the panel width without reflowing it, so line
+// wrapping in the preview matches the printed page width.
+function fitDocumentPage(deck) {
+  const stage = document.getElementById("stage");
+  if (!stage) return;
+  const style = getComputedStyle(stage);
+  const available = stage.clientWidth -
+    (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
+  const scale = available > 0 ? Math.min(1, available / DOCUMENT_PAGE_WIDTH_PX) : 1;
+  deck.style.zoom = scale < 1 ? String(Math.round(scale * 1000) / 1000) : "";
+}
+
 function updateFixedPreviewWarning() {
   const warning = document.getElementById("layoutWarning");
   const button = document.getElementById("navFixedPreview");
   const empty = document.body.classList.contains("markdstage-empty");
-  const diagnostic = fixedPreviewMode && !presenterMode && !scrollViewActive() &&
+  const diagnostic = !documentDeck && fixedPreviewMode && !presenterMode && !scrollViewActive() &&
     (surfaceDiagnostic || (layoutTarget && collectSlideLayout(layoutTarget, navIndex)));
   if (!fixedPreviewMode || !diagnostic || empty || presenterMode) {
     document.body.classList.remove("fixed-preview-overflow");
@@ -519,6 +543,11 @@ function updateFixedPreviewWarning() {
 function refreshLayout() {
   const target = layoutTarget;
   if (!target || !target.deck.isConnected) return;
+  if (target.documentPage) {
+    fitDocumentPage(target.deck);
+    updateFixedPreviewWarning();
+    return;
+  }
   if (document.body.classList.contains("mermaid-loading") && target.deck.querySelector(".adaptive-card-host")) return;
   if (target.autoSize) applyAutoSize(target.deck, target.bodyEl);
   updateBodyScroll(target.bodyEl);
@@ -967,7 +996,7 @@ function presentationRevealActive() {
 
 function setRevealVisibility(element, step) {
   element.dataset.revealStep = String(step);
-  const hidden = presentationRevealActive() && step > navRevealStep;
+  const hidden = !documentRenderActive && presentationRevealActive() && step > navRevealStep;
   element.classList.toggle("markdstage-reveal-hidden", hidden);
   if (hidden) {
     element.setAttribute("aria-hidden", "true");
@@ -1042,10 +1071,14 @@ function createSlide(
 ) {
   const placeholder = !nonEmpty(markdown);
   const md = placeholder ? PLACEHOLDER : markdown;
+  // Documents are one continuous A4 page flow: slide layouts, size presets,
+  // backgrounds, footers, and reveal steps do not apply.
+  const documentPage = !placeholder && isDocumentMarkdown(md);
+  documentRenderActive = documentPage;
   const parsed = parseSlideMarkdown(md, window.marked);
   const { meta } = parsed;
 
-  const layout = (meta.layout || "").toLowerCase();
+  const layout = documentPage ? "" : (meta.layout || "").toLowerCase();
   const titleSlide = layout === "title";
   const sectionSlide = layout === "section";
   // Back cover, equivalent to the .thmx "Closing logo slide". Treat it as a
@@ -1054,13 +1087,15 @@ function createSlide(
   // Standard slides align to the top. Only `layout: center` vertically centers
   // the heading and body as a unit; heading extraction and automatic sizing still apply.
   const centerSlide = layout === "center";
-  const sizeMode = normalizeSizeMode(meta.size || parsed.size);
+  const sizeMode = documentPage ? "normal" : normalizeSizeMode(meta.size || parsed.size);
 
   // A slide-level `theme:` overrides the deck theme. Keep it on the deck element
   // as well as <html> so print mode can render differently themed pages together.
   const theme = normalizeTheme(themeLocked ? fallbackTheme : meta.theme || fallbackTheme);
   const themeMetadata = theme === "custom" ? customThemeMeta : null;
-  const backgroundImage = parseSlideBackground(backgroundOverride ?? meta["background-image"]);
+  const backgroundImage = documentPage
+    ? null
+    : parseSlideBackground(backgroundOverride ?? meta["background-image"]);
   const backgroundUrl = backgroundImage
     ? localAssetUrl(backgroundImage.replace(/^\/assets\//, "/background-assets/")
         .split("/").map(encodeURIComponent).join("/"))
@@ -1073,10 +1108,11 @@ function createSlide(
   else if (sectionSlide) deck.className = "deck section-slide";
   else if (backcoverSlide) deck.className = "deck backcover-slide";
   else if (centerSlide) deck.className = "deck center-slide";
+  else if (documentPage) deck.className = "deck document-page";
   if (placeholder) deck.classList.add("markdstage-placeholder");
-  if (sizeMode !== "auto") setSizeLevel(deck, sizeMode);
+  if (sizeMode !== "auto" && !documentPage) setSizeLevel(deck, sizeMode);
 
-  const background = themeImage(
+  const background = documentPage ? null : themeImage(
     backgroundUrl
       ? { image: backgroundUrl }
       : resolveThemeBackground(themeMetadata, layout),
@@ -1186,7 +1222,7 @@ function createSlide(
     placeholder.replaceWith(title);
   }
   applyEmojiShortcodes(bodyEl);
-  const slideTitle = moveLeadingSlideTitle(
+  const slideTitle = documentPage ? null : moveLeadingSlideTitle(
     header,
     bodyEl,
     titleSlide || sectionSlide || backcoverSlide,
@@ -1282,7 +1318,7 @@ function createSlide(
   const deckName = nonEmpty(meta.deck) ? meta.deck : "";
   const page = nonEmpty(meta.page) ? meta.page : "";
   const total = nonEmpty(meta.total) ? meta.total : "";
-  const showFooter = !(deckName === "" && (page === "" || total === ""));
+  const showFooter = !documentPage && !(deckName === "" && (page === "" || total === ""));
   if (backcoverSlide) {
     const notice =
       "copyright" in meta
@@ -1320,9 +1356,10 @@ function createSlide(
     sectionSlide,
     centerSlide,
     backcoverSlide,
+    documentPage,
     speakerNotes: parsed.notes,
     revealSchedule: parsed.revealSchedule,
-    title: meta.title || meta.deck || "Slide",
+    title: meta.title || meta.deck || (documentPage ? "Document" : "Slide"),
   };
 }
 
@@ -1335,7 +1372,32 @@ function renderSlide(markdown) {
   architectureEditors = [];
   applyCustomThemeCss(customThemeCss);
   const token = ++renderToken;
-  if (!surfaceMode && (fixedPreviewMode || presenterViewOpen)) {
+  const documentPage = !surfaceMode && isDocumentMarkdown(lastMarkdown);
+  const documentChanged = documentDeck !== documentPage;
+  documentDeck = documentPage;
+  document.body.classList.toggle("document-mode", documentPage);
+  if (documentPage && presenterViewOpen) {
+    presenterViewOpen = false;
+    document.body.classList.remove("presenter-view-mode");
+    const view = document.getElementById("presenterView");
+    if (view) view.hidden = true;
+    currentViewport?.dispose();
+    nextViewport?.dispose();
+    currentViewport = null;
+    nextViewport = null;
+  }
+  if (documentChanged) {
+    updateHostActionButtons();
+    updateViewModeButton();
+  }
+  if (documentPage) {
+    outputViewport?.dispose();
+    outputViewport = null;
+    document.getElementById("stage").classList.remove("slide-viewport");
+    document.body.classList.remove("fixed-preview-overflow");
+    surfaceDiagnostic = null;
+  }
+  if (!documentPage && !surfaceMode && (fixedPreviewMode || presenterViewOpen)) {
     const { meta } = splitFrontMatter(lastMarkdown);
     document.title = meta.title || meta.deck || "Slide";
     document.documentElement.setAttribute("data-theme",
@@ -1371,6 +1433,7 @@ function renderSlide(markdown) {
     deck: slide.deck,
     bodyEl: slide.bodyEl,
     title: slide.title,
+    documentPage: slide.documentPage,
     autoSize:
       slide.sizeMode === "auto" &&
       !slide.titleSlide &&
@@ -3535,6 +3598,9 @@ async function renderPptxDeck(
   themeLocked = false,
   options = {},
 ) {
+  if (isDocumentDeck(slides)) {
+    throw new Error(`${UNSUPPORTED_FOR_DOCUMENT}: ${unsupportedForDocumentMessage("pptx")}`);
+  }
   deckTheme = normalizeTheme(theme);
   deckThemeLocked = Boolean(themeLocked);
   customThemeMeta = themeMetadata && typeof themeMetadata === "object" ? themeMetadata : null;
@@ -3678,6 +3744,9 @@ async function renderPrintDeck(
   customThemeMeta = themeMetadata && typeof themeMetadata === "object" ? themeMetadata : null;
   applyCustomThemeCss(customCss);
   document.documentElement.setAttribute("data-theme", deckTheme);
+  if (isDocumentDeck(slides)) {
+    return renderPrintDocument(slides, requestedIndex);
+  }
   document.body.classList.add("print-mode", "fixed-output-mode", "mermaid-loading");
   const rendered = slides.map((markdown) => createSlide(markdown, deckTheme));
   const stage = document.getElementById("stage");
@@ -3696,6 +3765,53 @@ async function renderPrintDeck(
   await afterLayout();
 
   const layout = collectDeckLayout(rendered, requestedIndex);
+  document.body.classList.remove("mermaid-loading");
+  document.documentElement.setAttribute("data-print-ready", "true");
+  window.__presentationPrintReady = true;
+  return layout;
+}
+
+// A4 documents flow as one continuous element; Chromium paginates it under the
+// injected @page rule. Layout diagnostics report horizontal overflow only,
+// because vertical growth simply continues onto the next printed page.
+async function renderPrintDocument(slides, requestedIndex) {
+  document.body.classList.add("print-mode", "document-mode", "mermaid-loading");
+  let pageStyle = document.getElementById("markdstage-document-page");
+  if (!pageStyle) {
+    pageStyle = document.createElement("style");
+    pageStyle.id = "markdstage-document-page";
+    pageStyle.textContent = "@page{size:A4 portrait;margin:18mm 16mm;}";
+    document.head.appendChild(pageStyle);
+  }
+  const slide = createSlide(slides[0], deckTheme);
+  const stage = document.getElementById("stage");
+  stage.replaceChildren(slide.deck);
+  document.title = slide.title || "MarkdStage";
+  document.documentElement.setAttribute("data-theme", slide.theme);
+
+  if (document.fonts?.ready) await document.fonts.ready;
+  await afterLayout();
+  await renderDeferredDiagrams(slide.bodyEl, slide.deck, renderToken, false, {});
+  await waitForImages(stage);
+  await afterLayout();
+
+  const page = collectSlideLayout(slide, 0,
+    requestedIndex === undefined || requestedIndex === 0 ? ARCHITECTURE_LAYOUT_ELEMENT_LIMIT : 0);
+  const horizontal = page.horizontalOverflowPx;
+  const clipped = horizontal > SCROLL_EPSILON;
+  const layout = {
+    width: DOCUMENT_PAGE_WIDTH_PX,
+    height: DOCUMENT_PAGE_HEIGHT_PX,
+    format: "document",
+    total: 1,
+    issueCount: clipped ? 1 : 0,
+    slides: [{
+      ...page,
+      status: clipped ? "pdf-clipped" : "fits",
+      pdfClipped: clipped,
+      verticalOverflowPx: 0,
+    }],
+  };
   document.body.classList.remove("mermaid-loading");
   document.documentElement.setAttribute("data-print-ready", "true");
   window.__presentationPrintReady = true;
@@ -3746,6 +3862,9 @@ async function renderCaptureSlide(
   themeMetadata = null,
   themeLocked = false,
 ) {
+  if (isDocumentMarkdown(markdown)) {
+    throw new Error(`${UNSUPPORTED_FOR_DOCUMENT}: ${unsupportedForDocumentMessage("capture")}`);
+  }
   deckTheme = normalizeTheme(theme);
   deckThemeLocked = Boolean(themeLocked);
   customThemeMeta = themeMetadata && typeof themeMetadata === "object" ? themeMetadata : null;
@@ -4557,16 +4676,23 @@ function syncMoreControls() {
 }
 
 function updateHostActionButtons() {
+  // Slide-only actions are hidden for A4 documents; their hosts reject them too.
   const present = document.getElementById("navPresent");
-  if (present) present.hidden = presenterMode || !presenterWindowAvailable;
+  if (present) present.hidden = documentDeck || presenterMode || !presenterWindowAvailable;
   const presenterView = document.getElementById("navPresenterView");
-  if (presenterView) presenterView.hidden = presenterMode || !presenterViewAvailable;
+  if (presenterView) presenterView.hidden = documentDeck || presenterMode || !presenterViewAvailable;
   const presenterToggle = document.getElementById("presenterToggleButton");
-  if (presenterToggle) presenterToggle.hidden = !presenterWindowAvailable;
+  if (presenterToggle) presenterToggle.hidden = documentDeck || !presenterWindowAvailable;
   const exportButton = document.getElementById("navExport");
   if (exportButton) exportButton.hidden = presenterMode || !pdfExportAvailable;
   const pptxButton = document.getElementById("navExportPptx");
-  if (pptxButton) pptxButton.hidden = presenterMode || !pptxExportAvailable;
+  if (pptxButton) pptxButton.hidden = documentDeck || presenterMode || !pptxExportAvailable;
+  for (const id of ["navViewMode", "navFixedPreview"]) {
+    const button = document.getElementById(id);
+    if (!button) continue;
+    if (id === "navFixedPreview") button.hidden = documentDeck;
+    else if (documentDeck) button.hidden = true;
+  }
   const importButton = document.getElementById("navImport");
   if (importButton) importButton.hidden = presenterMode || !markdownImportAvailable;
   if (!presenterViewAvailable && presenterViewOpen) closePresenterView();
@@ -4912,7 +5038,7 @@ function mountSlideViewport(host, id, title, interactive) {
 }
 
 function scrollViewActive() {
-  return !surfaceMode && !presenterMode && !previewMode && viewMode === "scroll" &&
+  return !documentDeck && !surfaceMode && !presenterMode && !previewMode && viewMode === "scroll" &&
     fixedPreviewMode && !presenterViewOpen && !presenterViewRequested &&
     navMode === "deck" && deckSlides.length > 0 && deckSlides.length === navTotal;
 }
@@ -4992,7 +5118,7 @@ function updateViewModeButton() {
   const button = document.getElementById("navViewMode");
   if (!button) return;
   const scroll = viewMode === "scroll";
-  button.hidden = presenterMode || previewMode;
+  button.hidden = documentDeck || presenterMode || previewMode;
   button.setAttribute("aria-pressed", scroll ? "true" : "false");
   button.title = scroll
     ? "All slides in one scrolling column. Switch to one slide at a time"
@@ -5236,7 +5362,7 @@ function updateNav() {
 }
 
 function openPresenterView() {
-  if (presenterMode || !presenterViewAvailable || navTotal <= 0) return;
+  if (documentDeck || presenterMode || !presenterViewAvailable || navTotal <= 0) return;
   presenterViewOpen = true;
   document.body.classList.add("presenter-view-mode");
   const view = document.getElementById("presenterView");
@@ -5535,6 +5661,7 @@ function isSlideWhitespaceTarget(target) {
 
 // --- input wiring ----------------------------------------------------------
 function pointerPagingAllowed() {
+  if (documentDeck) return false;
   return surfaceMode ? pointerNavigationEnabled : !scrollViewActive();
 }
 
@@ -5580,6 +5707,8 @@ function handleSlideNavigationKey(e) {
   ) {
     return false;
   }
+  // A document is one scrolling page: leave paging keys to native scrolling.
+  if (documentDeck) return false;
 
   const onButton = !!(
     target &&

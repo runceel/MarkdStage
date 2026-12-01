@@ -187,6 +187,7 @@ function usage(command) {
       "",
       "Produces the same 16:9 PDF or hybrid editable PowerPoint as the MarkdStage canvas.",
       "PowerPoint output includes speaker-note Markdown as readable plain text notes.",
+      "Files with front matter `format: document` export as paginated A4 PDF only.",
       "The output extension selects the format; omitting --output keeps PDF as the default.",
       "  --output <path>             Write PDF or PowerPoint to this path.",
       "  --mermaid-image-fallback    Render each Mermaid diagram as one image in PowerPoint.",

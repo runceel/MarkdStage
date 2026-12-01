@@ -3,7 +3,7 @@ import { IO_LIMITS, isWorkspacePath, unwrapIOResult } from "./io.mjs";
 import { joinPath, parentPath, readWorkspaceBytes, resolveWorkspaceAsset } from "./workspace-assets.mjs";
 import { sanitizeLayoutReport } from "./layout-report.mjs";
 import {
-  MAX_CAPTURE_SLIDES, MAX_PPTX_ASSET_BYTES, createOutputSnapshot, createOutputJob,
+  MAX_CAPTURE_SLIDES, MAX_PPTX_ASSET_BYTES, assertSlideOutputSupported, createOutputSnapshot, createOutputJob, pdfPaperSize,
   selectLayoutResults, normalizeCaptureIndexes, preparePptxPackageModel,
   buildValidatedPptx, pptxFallbackReport, pptxAdaptiveCardReport, adaptiveCardOutputReport, decodeBase64, verifyPdfBytes, verifyPngBytes,
 } from "./output-model.mjs";
@@ -69,6 +69,7 @@ export function createPortableOutput({ runtime, io, baseUrl, sendCdp }) {
       const session = await runtime.snapshot();
       const snapshot = createOutputSnapshot(session, options.theme ?? undefined);
       if (!snapshot.slides.length) throw new MarkdStageError("no_deck", "Load a deck before producing output.");
+      if (kind !== "pdf") assertSlideOutputSupported(snapshot.slides, kind);
       return await operation(snapshot, session);
     } catch (error) {
       if (error instanceof MarkdStageError) throw error;
@@ -224,7 +225,7 @@ export function createPortableOutput({ runtime, io, baseUrl, sendCdp }) {
         const { bytes, cards } = await render(snapshot, "pdf", { print: 1 }, async (cdp, job) => {
           const result = await cdp.send("Page.printToPDF", {
             printBackground: true, displayHeaderFooter: false, preferCSSPageSize: true,
-            paperWidth: 13.3333333333, paperHeight: 7.5,
+            ...pdfPaperSize(snapshot.slides),
             marginTop: 0, marginBottom: 0, marginLeft: 0, marginRight: 0,
             transferMode: "ReturnAsBase64",
           });

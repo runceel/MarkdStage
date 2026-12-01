@@ -76,6 +76,9 @@ import {
 } from "./renderer/theme.mjs";
 import { markedLexer } from "./renderer/marked-lexer.mjs";
 import { parseRevealSchedule } from "./renderer/reveal-schedule.mjs";
+import {
+  isDocumentDeck, UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage,
+} from "./renderer/document-mode.mjs";
 import { MarkdStageError } from "./runtime/errors.mjs";
 import { advanceSession, navigateSession } from "./runtime/session-state.mjs";
 import {
@@ -244,6 +247,9 @@ async function launchPresenter(inst) {
       "no_deck",
       "No slides are loaded. Load a deck before opening the presenter.",
     );
+  }
+  if (isDocumentDeck(getExportSlides(inst))) {
+    throw new CanvasError(UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage("present"));
   }
   if (isProcessRunning(inst.presenterProcess)) {
     return {
@@ -662,6 +668,8 @@ async function applyDeckSlide(inst) {
 }
 
 function compileRevealSchedules(slides) {
+  // Documents are static flows (ADR 0012); reveal directives do not apply.
+  if (isDocumentDeck(slides)) return slides.map(() => []);
   return slides.map((slide) => parseRevealSchedule(slide, markedLexer).schedule);
 }
 
@@ -1076,7 +1084,7 @@ async function applyArchitectureEdit(inst, { index, block, source, deckVersion }
 
     activateInstance(inst);
     inst.slides[index] = next;
-    inst.revealSchedules[index] = parseRevealSchedule(next, markedLexer).schedule;
+    inst.revealSchedules = compileRevealSchedules(inst.slides);
     inst.deckVersion += 1;
     await applyDeckSlide(inst);
     return {
@@ -1305,7 +1313,7 @@ async function startServer(inst) {
         res.setHeader("Cache-Control", "no-store");
         res.end(JSON.stringify(result));
       } catch (error) {
-        res.statusCode = error?.code === "no_deck" ? 409 : 500;
+        res.statusCode = error?.code === "no_deck" || error?.code === UNSUPPORTED_FOR_DOCUMENT ? 409 : 500;
         res.setHeader("Content-Type", "application/json; charset=utf-8");
         res.end(
           JSON.stringify({

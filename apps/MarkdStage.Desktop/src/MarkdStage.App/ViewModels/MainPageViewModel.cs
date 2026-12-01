@@ -302,7 +302,7 @@ public sealed partial class MainPageViewModel : ObservableObject, IAsyncDisposab
             _session.GetSnapshot().RevealStep < _session.GetSnapshot().RevealTotal);
 
     private bool CanTogglePresentation() =>
-        IsDeckLoaded && _server.BaseUri is not null;
+        IsDeckLoaded && _server.BaseUri is not null && !_session.GetSnapshot().IsDocument;
 
     private Uri BuildPreviewUri(int offset, bool nextBuild = false)
     {

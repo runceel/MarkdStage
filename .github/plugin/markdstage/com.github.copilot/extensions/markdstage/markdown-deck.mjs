@@ -7,6 +7,8 @@
 //
 // Keep this free of runtime npm dependencies because the extension is distributed as a ZIP.
 
+import { isDocumentFormat } from "./renderer/document-mode.mjs";
+
 // Opening fence: three or more ` or ~ characters, as in marked; inspect only one info word.
 const FENCE_OPEN = /^([ \t]{0,3})(`{3,}|~{3,})[ \t]*([^\s`~]*)[ \t]*$/;
 
@@ -175,6 +177,25 @@ export function splitMarkdownDeck(text) {
 }
 
 /**
+ * Return the single fragment of a document (`format: document` in the leading
+ * front matter, ADR 0012), or null when the file is a slide deck.
+ *
+ * A document keeps normal Markdown semantics: the body is passed through
+ * verbatim, so `---` stays a thematic break or setext underline. No page
+ * numbers or other slide-only metadata are added.
+ */
+function buildDocumentFragment(text) {
+  const lines = normalizeText(text).split("\n");
+  let cursor = 0;
+  while (cursor < lines.length && lines[cursor].trim() === "") cursor += 1;
+  const front = readFrontMatterAt(lines, cursor);
+  if (!front || !isDocumentFormat(front.meta.get("format")?.value)) return null;
+  const body = lines.slice(front.end + 1).join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  const meta = formatFrontMatter(front.meta);
+  return body ? `${meta}\n${body}` : meta;
+}
+
+/**
  * Convert a Markdown file to slide fragments the extension can render directly.
  *
  * - Inherit shared deck front matter on each slide; slide-level values take precedence.
@@ -185,6 +206,8 @@ export function splitMarkdownDeck(text) {
  *   covers, although they still participate in sequence numbering.
  */
 export function buildDeckSlides(text) {
+  const document = buildDocumentFragment(text);
+  if (document !== null) return document ? [document] : [];
   const { deckMeta, slides } = splitMarkdownDeck(text);
   if (!slides.length) return [];
 

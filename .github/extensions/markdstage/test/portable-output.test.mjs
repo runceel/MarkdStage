@@ -3,6 +3,7 @@ import test from "node:test";
 import { createPortableOutput } from "../runtime/portable-output.mjs";
 import { preparePptxPackageModel, buildValidatedPptx } from "../runtime/output-model.mjs";
 import { inspectPptxPackage } from "../runtime/pptx-package.mjs";
+import { DOCUMENT_PAPER_HEIGHT_IN, DOCUMENT_PAPER_WIDTH_IN } from "../renderer/document-mode.mjs";
 
 const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
   73, 72, 68, 82, 0, 0, 5, 0, 0, 0, 2, 208]);
@@ -25,7 +26,8 @@ function harness(overrides = {}) {
   const events = [];
   const writes = new Map();
   const tokens = [];
-  const session = { slides: slides.slice(), sourceName: "decks/talk.md", theme: "dark",
+  const deckSlides = overrides.slides ?? slides;
+  const session = { slides: deckSlides.slice(), sourceName: "decks/talk.md", theme: "dark",
     themeLocked: false, customThemeCss: "", customThemeMeta: null, customThemeAssets: [], mode: "deck", index: 0 };
   let output;
   let snapshots = 0;
@@ -43,7 +45,7 @@ function harness(overrides = {}) {
       const token = url.searchParams.get("token");
       tokens.push(token);
       const data = output.getData(token);
-      assert.deepEqual(data.slides, slides);
+      assert.deepEqual(data.slides, deckSlides);
       assert.equal(options.mode, "automation");
       const index = url.searchParams.has("index") ? Number(url.searchParams.get("index")) :
         url.searchParams.has("layout-index") ? Number(url.searchParams.get("layout-index")) : undefined;
@@ -143,6 +145,30 @@ test("portable PDF uses ready CDP print and writes validated bytes via IO", asyn
   const command = h.events.find((event) => event[2] === "Page.printToPDF");
   assert.equal(command[3].printBackground, true);
   assert.equal(command[3].preferCSSPageSize, true);
+  assert.equal(command[3].paperWidth, 13.3333333333);
+  assert.equal(command[3].paperHeight, 7.5);
+});
+
+const documentSlides = ["---\nformat: document\n---\n# Report\n\nOne\n\n---\n\nTwo"];
+
+test("portable PDF prints documents on A4 portrait paper", async () => {
+  const h = harness({ slides: documentSlides });
+  const report = await h.output.exportPdf();
+  assert.equal(report.format, "pdf");
+  assert.equal(report.total, 1);
+  const command = h.events.find((event) => event[2] === "Page.printToPDF");
+  assert.equal(command[3].paperWidth, DOCUMENT_PAPER_WIDTH_IN);
+  assert.equal(command[3].paperHeight, DOCUMENT_PAPER_HEIGHT_IN);
+  assert.equal(command[3].preferCSSPageSize, true);
+});
+
+test("portable slide-only outputs reject documents before launching a browser", async () => {
+  for (const operation of ["inspect", "capture", "exportPptx"]) {
+    const h = harness({ slides: documentSlides });
+    await assert.rejects(h.output[operation](), { code: "unsupported_for_document" });
+    assert.equal(h.events.filter(([kind]) => kind === "launch").length, 0, operation);
+    assert.equal(h.writes.size, 0, operation);
+  }
 });
 
 test("portable PPTX matches shared editable package bytes without Buffer", async () => {

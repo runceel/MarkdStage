@@ -30,6 +30,9 @@ import { sanitizeLayoutReport } from "../../runtime/layout-report.mjs";
 import { snapshotSession } from "../../runtime/session-state.mjs";
 import { parseViewMode } from "../../renderer/view-mode.mjs";
 import {
+  isDocumentDeck, UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage,
+} from "../../renderer/document-mode.mjs";
+import {
   isPathInside,
   outputPathForSource,
   pdfNameForSource,
@@ -967,6 +970,14 @@ export async function startPresentationServer(
       }
       if (!session.slides.length) {
         json(res, 409, { ok: false, error: "no_deck" });
+        return;
+      }
+      if (req.method === "POST" && isDocumentDeck(session.slides)) {
+        json(res, 409, {
+          ok: false,
+          error: UNSUPPORTED_FOR_DOCUMENT,
+          message: unsupportedForDocumentMessage("present"),
+        });
         return;
       }
       try {

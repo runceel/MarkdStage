@@ -224,6 +224,12 @@ files. Generated mirrors must not be edited by hand.
   independently versioned parser, renderer, validator, or Agent Skill.
 - Final output is verified on every runtime path that uses a different browser
   engine; equivalent implementation does not imply identical engine versions.
+- Only leading front matter `format: document` selects A4 document mode
+  ([ADR 0012](adr/0012-a4-document-mode.md)). Documents are one fragment with
+  normal Markdown `---` semantics, a continuous A4-width preview, and A4 PDF
+  output; every surface rejects slide-only outputs (PowerPoint, PNG capture,
+  layout inspection, presenter/audience) with `unsupported_for_document`.
+  Files without the opt-in keep slide-deck behavior unchanged.
 - The product never downloads or installs Node.js, WebView2, or Chromium at run
   time.
 

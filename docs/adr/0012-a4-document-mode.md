@@ -1,7 +1,7 @@
 # 0012: A4 document mode is an explicit, flow-rendered document kind
 
 - Status: Accepted
-- Date: 2026-07-08
+- Date: 2026-12-01
 - Supersedes: none
 - Superseded by: none
 

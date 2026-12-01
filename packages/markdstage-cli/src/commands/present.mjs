@@ -11,6 +11,9 @@ import {
   findChromiumBrowser,
   isProcessRunning,
   terminateProcessTree,
+  isDocumentDeck,
+  UNSUPPORTED_FOR_DOCUMENT,
+  unsupportedForDocumentMessage,
 } from "../runtime.mjs";
 import { withDeckServer } from "../deck.mjs";
 
@@ -95,6 +98,12 @@ export async function applicationCommand(options, io, dependencies = {}) {
         presenter: audience,
       },
       async (session, server) => {
+        if (options.presenterView && isDocumentDeck(session.slides)) {
+          throw new MarkdStageError(
+            UNSUPPORTED_FOR_DOCUMENT,
+            unsupportedForDocumentMessage("present"),
+          );
+        }
         const url = new URL(server.url);
         url.searchParams.set("present", "1");
         audienceUrl = url.href;

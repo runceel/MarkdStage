@@ -193,6 +193,22 @@ Speaker notes and Architecture editing controls are excluded. GUI export replace
 output with the same derived filename. Copy previous output first, or use CLI `--output` for a
 different name.
 
+### Export an A4 document
+
+For a file with `format: document` (see
+[A4 documents](markdown-authoring.md#write-an-a4-document-instead-of-slides)),
+**Export PDF** and `markdstage export report.md --output report.pdf` produce A4
+portrait pages. The browser engine breaks pages automatically, avoids splitting
+code blocks, tables, images, and diagrams where possible, and keeps headings with
+the following text. The continuous preview shows the A4 line width but not the
+exact printed page breaks, so review the PDF itself.
+
+Documents are not slides. PowerPoint export, PNG capture, `markdstage inspect`,
+the output preview toggle, presenter view, and the audience window are hidden
+in the UI. Requests from the CLI or other callers fail with
+`unsupported_for_document` (CLI exit code `2`) instead of producing slide output.
+Word (DOCX) output and other paper sizes are not supported.
+
 ## Export editable PowerPoint
 
 These UI controls are available in Desktop, Canvas, and the browser-based CLI UI.

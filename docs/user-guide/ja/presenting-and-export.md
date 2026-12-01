@@ -148,6 +148,19 @@ Markdown からデッキを読み込んだ場合、GUI では PDF のファイ�
 GUI は同名の出力を置き換えます。以前の出力が必要なら先にコピーするか、
 CLI の `--output` で別名を指定してください。
 
+### A4 ドキュメントを書き出す
+
+`format: document` のファイル（[A4 ドキュメント](markdown-authoring.md#スライドではなく-a4-ドキュメントを書く)）では、
+**Export PDF** と `markdstage export report.md --output report.pdf` が A4 縦のページを出力します。
+改ページはブラウザーエンジンが自動で決め、コードブロック、表、画像、図はできるだけ分割せず、
+見出しは続く本文と同じページに置きます。連続プレビューは A4 の行幅を表示しますが、
+印刷時の正確な改ページ位置は表示しないため、PDF そのものを確認してください。
+
+ドキュメントはスライドではありません。PowerPoint 出力、PNG キャプチャ、`markdstage inspect`、
+出力プレビューの切り替え、発表者ビュー、投影用ウィンドウは UI に表示されず、
+CLI などから要求した場合はスライド出力を作らずに `unsupported_for_document`
+（CLI の終了コード `2`）で失敗します。Word（DOCX）出力や A4 以外の用紙サイズには対応していません。
+
 ## 編集可能な PowerPoint を書き出す
 
 以下の UI は Desktop、Canvas、ブラウザー版 CLI UI で使用できます。
