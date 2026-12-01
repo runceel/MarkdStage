@@ -155,12 +155,16 @@ internal static class HostCommands
             With no file and no --workspace, the current directory is the workspace.
             Interactive commands activate the installed Windows app and reuse its workspace window.
             preview and direct Markdown open slide view; present opens presenter and native audience views.
+            Front matter format: document selects an A4 portrait document: preview shows one continuous A4-width page
+            and export writes paginated A4 PDF only; inspect, capture, and .pptx export fail with unsupported_for_document (exit 2),
+            and presenter view is unavailable for documents.
             The app watches Markdown saves automatically (--watch is supported).
             Choose themes in the app; --theme and --theme-file require --no-open for present/preview.
             --no-open runs the local server until Ctrl+C without activating the app.
             --json-lines emits one compact ready event and otherwise preserves the server lifetime.
             Activation --json reports accepted, resolved workspace/file, mode, processId, and windowId.
             Skill commands also use the current directory when --root and --workspace are omitted.
+            After upgrading, skill check exits 5 for stale skills; install leaves any differing file (edited or older) untouched unless --force.
             help, guide, and skill need no browser or JavaScript engine.
             Interactive app commands require WebView2, not an external Chromium browser.
             validate uses WebView2 for scripts only, not an installed browser.

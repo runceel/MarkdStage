@@ -2230,7 +2230,7 @@ const session = await joinSession({
     {
       name: "markdstage_guide",
       description:
-        "Call before creating slides with the MarkdStage canvas. Request architecture-schema BEFORE drafting Architecture DSL, then use markdstage_validate on explicit source or slides BEFORE display. Returns the slide-fragment format, front matter, themes, custom themes, and the generated Architecture authoring contract.",
+        "Call before creating slides or a format: document A4 document with the MarkdStage canvas; the slide-format topic covers both. Request architecture-schema BEFORE drafting Architecture DSL, then use markdstage_validate on explicit source or slides BEFORE display. Returns the slide-fragment and A4 document format, front matter, themes, custom themes, and the generated Architecture authoring contract.",
       parameters: {
         type: "object",
         properties: {
@@ -2261,7 +2261,7 @@ const session = await joinSession({
       id: "MarkdStage",
       displayName: "MarkdStage",
       description:
-        "Markdown, ready for the stage. A MarkdStage canvas that displays themed Markdown slides. Read markdstage_guide before authoring; for Architecture DSL, request architecture-schema and use markdstage_validate before display. Prefer sourcePath/index/theme to open a workspace Markdown file with automatic refresh and detailed Architecture designer support. Use slides only when the user explicitly asks for an unsaved/in-memory display. Omit input only to refocus an existing instance. sourceName is metadata for unsaved snapshots and never reads Markdown by itself. Use More controls for output preview, editing, presentation, import, refresh, and export; inspect_layout provides compact clipping diagnostics, capture_slides creates selected 1280x720 PNGs, open_presenter opens an external presentation window, export_pdf produces final PDF output, and export_pptx produces hybrid editable PowerPoint output. Navigate within the canvas with ◀ ▶, arrow keys, the slide list, or a Surface Pen on supported Windows systems.",
+        "Markdown, ready for the stage. A MarkdStage canvas that displays themed Markdown slides, or an A4 portrait document when leading front matter has format: document. Read markdstage_guide before authoring; for Architecture DSL, request architecture-schema and use markdstage_validate before display. Prefer sourcePath/index/theme to open a workspace Markdown file with automatic refresh and detailed Architecture designer support. Use slides only when the user explicitly asks for an unsaved/in-memory display. Omit input only to refocus an existing instance. sourceName is metadata for unsaved snapshots and never reads Markdown by itself. Use More controls for output preview, editing, presentation, import, refresh, and export; inspect_layout provides compact clipping diagnostics, capture_slides creates selected 1280x720 PNGs, open_presenter opens an external presentation window, export_pdf produces final PDF output (paginated A4 for documents), and export_pptx produces hybrid editable PowerPoint output. inspect_layout, capture_slides, open_presenter, and export_pptx are slides-only and reject documents with unsupported_for_document. Navigate within the canvas with ◀ ▶, arrow keys, the slide list, or a Surface Pen on supported Windows systems.",
       inputSchema: {
         type: "object",
         description:
@@ -2270,14 +2270,14 @@ const session = await joinSession({
           sourcePath: {
             type: "string",
             description:
-              "Workspace-relative Markdown file to read, split into slides, associate with the source, and open with automatic refresh enabled by default. Use this unless the user explicitly asks not to save or read from a file.",
+              "Workspace-relative Markdown file to read, split into slides (or keep as one A4 document when leading front matter has format: document), associate with the source, and open with automatic refresh enabled by default. Use this unless the user explicitly asks not to save or read from a file.",
           },
           slides: {
             type: "array",
             items: { type: "string" },
             minItems: 1,
             description:
-              "Array of Markdown fragments, one per slide. Use only when the user explicitly asks for an unsaved/in-memory display. Passing it to open registers the deck and immediately displays the first slide without a placeholder. Each item may start with deck/kicker/page/total/title/layout/theme front matter. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit. Order items by display sequence.",
+              "Array of Markdown fragments, one per slide; a format: document A4 document must be one string. Use only when the user explicitly asks for an unsaved/in-memory display. Passing it to open registers the deck and immediately displays the first slide without a placeholder. Each item may start with deck/kicker/page/total/title/layout/theme front matter. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit. Order items by display sequence.",
           },
           index: {
             type: "integer",
@@ -2328,7 +2328,7 @@ const session = await joinSession({
                 items: { type: "string" },
                 minItems: 1,
                 description:
-                  "Array of Markdown fragments, one per slide. Each item may start with deck/kicker/page/total/title/layout/theme/theme-file front matter. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit. Order items by display sequence.",
+                  "Array of Markdown fragments, one per slide; a format: document A4 document must be one string. Each item may start with deck/kicker/page/total/title/layout/theme/theme-file front matter. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit. Order items by display sequence.",
               },
               index: {
                 type: "number",
@@ -2566,7 +2566,7 @@ const session = await joinSession({
         {
           name: "open_presenter",
           description:
-            "Open the displayed deck in a synchronized, movable, resizable 1280x720 external presentation window. Launch Microsoft Edge, Google Chrome, or Chromium in app mode with a dedicated profile, sharing the canvas page position, keyboard controls, and Surface Pen controls. Enter full screen with standard browser or OS controls (F11 on Windows). If already running, do not open another window. A Surface Pen does not launch it.",
+            "Open the displayed deck in a synchronized, movable, resizable 1280x720 external presentation window. Slides only: rejects a format: document A4 document with unsupported_for_document. Launch Microsoft Edge, Google Chrome, or Chromium in app mode with a dedicated profile, sharing the canvas page position, keyboard controls, and Surface Pen controls. Enter full screen with standard browser or OS controls (F11 on Windows). If already running, do not open another window. A Surface Pen does not launch it.",
           handler: async (ctx) => {
             const inst = instances.get(keyOf(ctx));
             if (!inst) {
@@ -2598,7 +2598,7 @@ const session = await joinSession({
         {
           name: "inspect_layout",
           description:
-            "Inspect the registered in-memory output snapshot with the same fixed 1280x720 layout used for PDF output, including any temporary show_slide replacement. This never reads or validates the source file named by sourceName. Prefer one whole-deck inspection; targeted inspections must be serialized because PDF, layout, and PNG jobs are exclusive. By default, return clipped pages and pages with Architecture element bounds, effective font sizes, fitting flags, diagram scale, and degraded connector routing reported separately from clipping; pass index for one zero-based page or includeFits=true to include all pages that fit.",
+            "Inspect the registered in-memory output snapshot with the same fixed 1280x720 layout used for PDF output, including any temporary show_slide replacement. Slides only: rejects a format: document A4 document with unsupported_for_document. This never reads or validates the source file named by sourceName. Prefer one whole-deck inspection; targeted inspections must be serialized because PDF, layout, and PNG jobs are exclusive. By default, return clipped pages and pages with Architecture element bounds, effective font sizes, fitting flags, diagram scale, and degraded connector routing reported separately from clipping; pass index for one zero-based page or includeFits=true to include all pages that fit.",
           inputSchema: {
             type: "object",
             properties: {
@@ -2647,7 +2647,7 @@ const session = await joinSession({
         {
           name: "capture_slides",
           description:
-            "Render selected slides as PDF-equivalent 1280x720 PNG files. Pass zero-based indexes to capture specific pages. Omit indexes to run inspect_layout first and capture only pages that would be clipped. Returns workspace file paths and compact layout diagnostics, never inline image bytes.",
+            "Render selected slides as PDF-equivalent 1280x720 PNG files. Slides only: rejects a format: document A4 document with unsupported_for_document. Pass zero-based indexes to capture specific pages. Omit indexes to run inspect_layout first and capture only pages that would be clipped. Returns workspace file paths and compact layout diagnostics, never inline image bytes.",
           inputSchema: {
             type: "object",
             properties: {
@@ -2706,7 +2706,7 @@ const session = await joinSession({
         {
           name: "export_pdf",
           description:
-            "AI action that exports the displayed deck to a 16:9 PDF. Output one slide per page with the current backgrounds, images, syntax highlighting, and Mermaid content. If show_slide temporarily replaced the current page, include that replacement in the PDF. Adds no UI.",
+            "AI action that exports the displayed deck to a 16:9 PDF with one slide per page, or a format: document A4 document to paginated A4 portrait pages. Output keeps the current backgrounds, images, syntax highlighting, and Mermaid content. If show_slide temporarily replaced the current page, include that replacement in the PDF. Adds no UI.",
           inputSchema: {
             type: "object",
             properties: {
@@ -2739,7 +2739,7 @@ const session = await joinSession({
         {
           name: "export_pptx",
           description:
-            "Export the displayed deck to a hybrid editable 16:9 PowerPoint presentation. Supported text, lists, links, tables, images, Mermaid diagrams, and Architecture DSL objects remain editable, and speaker-note Markdown is included as readable plain text in the PowerPoint notes pane. Mermaid diagrams export as editable shapes, text, and connectors with unsupported SVG details preserved as per-element fallback pictures. Decorative styling and unsupported content are preserved as cropped, positioned fallback pictures and reported as fallbacks. Temporary show_slide content and the automatic back cover are included.",
+            "Export the displayed deck to a hybrid editable 16:9 PowerPoint presentation. Slides only: rejects a format: document A4 document with unsupported_for_document. Supported text, lists, links, tables, images, Mermaid diagrams, and Architecture DSL objects remain editable, and speaker-note Markdown is included as readable plain text in the PowerPoint notes pane. Mermaid diagrams export as editable shapes, text, and connectors with unsupported SVG details preserved as per-element fallback pictures. Decorative styling and unsupported content are preserved as cropped, positioned fallback pictures and reported as fallbacks. Temporary show_slide content and the automatic back cover are included.",
           inputSchema: {
             type: "object",
             properties: {
