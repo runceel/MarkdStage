@@ -722,7 +722,12 @@ When writing explicit JSON, `elements` is required by the JSON Schema.
   branching exits separate. Orthogonal routing resolves short edges first and
   favors corridors that reduce overlap and crossings with nodes, images, and
   already routed connectors. A default 14-logical-pixel gap separates line
-  endpoints from boxes. For complex diagrams, specify `lane` or polyline
+  endpoints from boxes; when facing boxes are closer, straight and orthogonal
+  connectors shrink that gap first so the arrowhead and a shaft of two line
+  widths stay visible. Connectors default to `strokeWidth: 3`, and an arrowhead
+  is 4 × the line width (12 × 12 by default), matching Mermaid's flowchart
+  proportions. An explicit `strokeWidth` scales the arrowhead with it.
+  For complex diagrams, specify `lane` or polyline
   `points`. Long labels shrink based on Unicode display width and are visually
   omitted when they cannot fit, while the full value remains in `aria-label`.
   A label that would hide its own line is moved perpendicular to it.

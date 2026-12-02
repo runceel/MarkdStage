@@ -34,7 +34,10 @@ const CONNECTOR_LABEL_STROKE_WIDTH = 2;
 // Gap between a label pill and its line after moving the pill away.
 const CONNECTOR_LABEL_CLEARANCE = 8;
 const CONNECTOR_MARKER_VIEWBOX_SIZE = 10;
-const CONNECTOR_MARKER_SIZE = 7;
+// Mermaid flowcharts draw an 8-unit arrowhead on a 2-unit edge (4 × the line
+// width). Connectors keep that ratio at their larger 3-unit default width.
+const CONNECTOR_MARKER_SIZE = 4;
+const DEFAULT_CONNECTOR_STROKE_WIDTH = 3;
 const CONNECTOR_MARKER_REF_X = 9;
 const CONNECTOR_MARKER_REF_Y = 5;
 const CONNECTOR_MARKER_POINTS = Object.freeze([
@@ -44,12 +47,11 @@ const CONNECTOR_MARKER_POINTS = Object.freeze([
 ]);
 // Required visible line length used to decide whether to move a pill away.
 //
-// An arrowhead has an effective width of 28 from markerWidth 7 × the default
-// markerUnits="strokeWidth" value 4, and refX 9 extends it about 25 units back
-// from the endpoint. A centered pill divides the outer line roughly in half, so
-// 50 units are needed to preserve 25 on one side. This also leaves 25 on the
-// opposite side, but that excess is preferable to clipping an arrowhead on an
-// asymmetric route.
+// A centered pill divides the outer line roughly in half, so 50 units keep
+// about 25 visible on each side. That covers the arrowhead (10.8 units behind
+// the endpoint at the default width) plus a visible shaft, and leaves room for
+// explicitly wider connectors without clipping an arrowhead on an asymmetric
+// route.
 const MIN_VISIBLE_ROUTE_LENGTH = 50;
 const MIN_FONT_SIZE = 8;
 const MAX_ROUTING_GRID_COORDINATES = 120;
@@ -1035,7 +1037,7 @@ function flattenElements(
           fill: "none",
           stroke: "accent",
           textColor: "fg",
-          strokeWidth: 4,
+          strokeWidth: DEFAULT_CONNECTOR_STROKE_WIDTH,
           fontSize: 24,
           opacity: 1,
           cornerRadius: 0,
@@ -2345,6 +2347,16 @@ function availableStubDistance(start, direction, desired, nodes, excludedIds) {
   return 0;
 }
 
+/**
+ * Minimum route span kept between facing endpoints so a short connector shows
+ * its full arrowhead plus a visible shaft of two line widths.
+ */
+function connectorMinimumSpan(connector) {
+  const strokeWidth = connector.style?.strokeWidth ?? DEFAULT_CONNECTOR_STROKE_WIDTH;
+  const arrowLength = connector.arrow === false ? 0 : CONNECTOR_MARKER_SIZE * strokeWidth;
+  return Math.max(MIN_ORTHOGONAL_ENDPOINT_SPAN, arrowLength + strokeWidth * 2);
+}
+
 function fitFacingDistances(
   start,
   end,
@@ -2860,8 +2872,9 @@ export function computeConnectorRoute(
     elementCenter(from),
     connector.toOffset ?? laneOffset,
   );
+  const minimumSpan = connectorMinimumSpan(connector);
   const endpointDistances =
-    connector.routing === "orthogonal"
+    connector.routing !== "polyline"
       ? fitFacingDistances(
           fromPort.point,
           toPort.point,
@@ -2869,7 +2882,7 @@ export function computeConnectorRoute(
           toPort.direction,
           from.type === "point" ? 0 : CONNECTOR_ENDPOINT_GAP,
           to.type === "point" ? 0 : CONNECTOR_ENDPOINT_GAP,
-          MIN_ORTHOGONAL_ENDPOINT_SPAN,
+          minimumSpan,
         )
       : {
           fromDistance: from.type === "point" ? 0 : CONNECTOR_ENDPOINT_GAP,
@@ -2927,7 +2940,7 @@ export function computeConnectorRoute(
           toPort.direction,
           availableFromStub,
           availableToStub,
-          MIN_ORTHOGONAL_ENDPOINT_SPAN,
+          minimumSpan,
         )
       : {
           fromDistance: availableFromStub,
