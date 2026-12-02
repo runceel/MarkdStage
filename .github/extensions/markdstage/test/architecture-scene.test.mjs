@@ -268,3 +268,28 @@ test("scene PowerPoint elements are accepted by the package writer", () => {
   const buffer = buildPptxPackage({ title: "Architecture scene", slides: [{ elements }] });
   assert.equal(inspectPptxPackage(buffer).valid, true);
 });
+
+test("PowerPoint export keeps the default and explicit connector line widths", () => {
+  const snapshot = snapshotFrom({
+    version: 1,
+    canvas: { width: 1920, height: 1080 },
+    elements: [
+      { type: "node", id: "a", x: 40, y: 80, width: 160, height: 80 },
+      { type: "node", id: "b", x: 600, y: 80, width: 160, height: 80 },
+      { type: "node", id: "c", x: 40, y: 600, width: 160, height: 80 },
+      { type: "connector", from: "a", to: "b" },
+      { type: "connector", from: "a", to: "c", style: { strokeWidth: 6 } },
+    ],
+  });
+  const { scene } = architectureSnapshotToScene(snapshot, { resolveColor });
+  assert.deepEqual(
+    scene.nodes.filter((node) => node.kind === "connector").map((node) => node.style.strokeWidth),
+    [3, 6],
+  );
+  const { elements } = sceneToPptxElements(scene, { pathPrefix: "architecture[0]" });
+  const xml = Buffer.from(buildPptxPackage({ title: "Arrows", slides: [{ elements }] })).toString("latin1");
+  const arrowLines = [...xml.matchAll(/<a:ln w="(\d+)"[^>]*>(?:(?!<\/a:ln>).)*<a:tailEnd type="triangle"\/>/g)]
+    .map((match) => Number(match[1]));
+  // Without slide scaling one logical unit is one CSS pixel (9525 EMU).
+  assert.deepEqual(arrowLines, [3 * 9525, 6 * 9525]);
+});

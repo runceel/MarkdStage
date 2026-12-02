@@ -155,7 +155,8 @@ function terminalMarkerBounds(connector, points) {
     y: (end.y - previous.y) / length,
   };
   const normal = { x: -direction.y, y: direction.x };
-  const scale = connector.style.strokeWidth * 7 / 10;
+  // Arrowheads are 4 × the connector line width (Mermaid flowchart proportions).
+  const scale = connector.style.strokeWidth * 4 / 10;
   const pointsInCanvas = [
     { x: -9 * scale, y: -5 * scale },
     { x: scale, y: 0 },
@@ -3221,6 +3222,77 @@ test("escaped labels keep the terminal marker footprint visible", () => {
     false,
     `label covers the scaled terminal marker: ${JSON.stringify(box)}`,
   );
+});
+
+test("connector arrows default to Mermaid flowchart proportions and scale with explicit widths", () => {
+  const model = parseArchitecture(JSON.stringify({
+    version: 1,
+    elements: [
+      { type: "node", id: "a", x: 40, y: 40, width: 160, height: 80 },
+      { type: "node", id: "b", x: 400, y: 40, width: 160, height: 80 },
+      { type: "node", id: "c", x: 40, y: 300, width: 160, height: 80 },
+      { type: "connector", from: "a", to: "b" },
+      { type: "connector", from: "a", to: "c", style: { strokeWidth: 8 } },
+    ],
+  }));
+  const connectors = model.elements.filter((element) => element.type === "connector");
+  assert.deepEqual(connectors.map((connector) => connector.style.strokeWidth), [3, 8]);
+  const nodes = descendants(renderArchitectureDiagram(model, new FakeDocument()));
+  const markers = nodes.filter((node) => node.tagName === "marker");
+  assert.equal(markers.length, 2);
+  for (const marker of markers) {
+    assert.equal(marker.attributes.get("markerWidth"), "4");
+    assert.equal(marker.attributes.get("markerHeight"), "4");
+    assert.equal(marker.attributes.get("markerUnits"), "strokeWidth");
+  }
+  const lines = nodes.filter((node) => node.attributes.has("marker-end"));
+  assert.deepEqual(lines.map((node) => node.attributes.get("stroke-width")), ["3", "8"]);
+});
+
+test("short facing gaps keep the whole arrowhead and a visible shaft in every direction", () => {
+  const size = { width: 160, height: 80 };
+  const gap = 36;
+  const placements = {
+    right: { x: 40 + size.width + gap, y: 40 },
+    left: { x: 40 - size.width - gap, y: 40 },
+    down: { x: 40, y: 40 + size.height + gap },
+    up: { x: 40, y: 40 - size.height - gap },
+  };
+  for (const routing of ["straight", "orthogonal"]) {
+    for (const [direction, offset] of Object.entries(placements)) {
+      for (const strokeWidth of [undefined, 1, 4]) {
+        const where = `${routing} ${direction} strokeWidth=${strokeWidth ?? "default"}`;
+        const origin = { x: 400, y: 400 };
+        const target = { id: "b", ...size, x: offset.x + 360, y: offset.y + 360 };
+        const model = parseArchitecture(JSON.stringify({
+          version: 1,
+          canvas: { width: 1200, height: 900 },
+          elements: [
+            { type: "node", id: "a", ...origin, ...size },
+            { type: "node", ...target },
+            {
+              type: "connector", from: "a", to: "b", routing,
+              ...(strokeWidth ? { style: { strokeWidth } } : {}),
+            },
+          ],
+        }));
+        const index = model.elements.findIndex((element) => element.type === "connector");
+        const connector = model.elements[index];
+        const width = connector.style.strokeWidth;
+        const points = architectureSemanticSnapshot(model).elements[index].points;
+        // The marker extends 3.6 × width behind its endpoint and 0.4 × width past it.
+        const shaft = polylineLength(points) - 3.6 * width;
+        assert.ok(shaft >= 2 * width - 0.001, `${where}: visible shaft ${shaft} < ${2 * width}`);
+        const marker = terminalMarkerBounds(connector, points);
+        assert.equal(boxesOverlap(marker, target), false, `${where}: arrowhead enters its target`);
+        assert.equal(
+          boxesOverlap(marker, { ...origin, ...size }),
+          false,
+          `${where}: arrowhead reaches its source`,
+        );
+      }
+    }
+  }
 });
 
 test("connector labels are capped to the canvas dimensions", () => {
