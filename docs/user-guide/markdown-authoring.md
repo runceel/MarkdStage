@@ -50,6 +50,8 @@ selects the mode. Slide-only settings such as `layout`, `size`,
 directives do not apply. Themes, code, tables, images, Mermaid, Architecture
 DSL, Archify, and Adaptive Cards render with the same shared renderer;
 Architecture diagrams keep their 16:9 canvas scaled to the page width.
+Wide tables scale their cell text and spacing to stay within the page width; very
+dense tables may be hard to read, so review them in the exported PDF.
 
 The preview is one continuous A4-width page that you scroll. It does not show
 printed page boundaries; see [Export PDF](presenting-and-export.md#export-pdf)

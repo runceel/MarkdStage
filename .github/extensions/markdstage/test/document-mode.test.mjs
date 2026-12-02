@@ -4,7 +4,11 @@ import test from "node:test";
 import { buildDeckSlides } from "../markdown-deck.mjs";
 import { classifyOpenInput, ensureBackCover } from "../deck-state.mjs";
 import { isDocumentDeck, isDocumentMarkdown } from "../renderer/document-mode.mjs";
-import { assertSlideOutputSupported, pdfPaperSize } from "../runtime/output-model.mjs";
+import { parseSlideMarkdown } from "../renderer/fenced-blocks.mjs";
+import { markedLexer } from "../renderer/marked-lexer.mjs";
+import {
+  assertSlideOutputSupported, createOutputSnapshot, pdfPaperSize,
+} from "../runtime/output-model.mjs";
 import { prepareSessionDeck, snapshotSession } from "../runtime/session-state.mjs";
 
 const DOCUMENT = [
@@ -59,6 +63,51 @@ test("slide decks without the opt-in keep splitting on ---", () => {
   assert.equal(buildDeckSlides("# Slide\n\n---\nformat: document\n---\n\n# Next").length, 2);
 });
 
+test("document format is file-level and slide-local overrides stay ordinary slides", () => {
+  const markdown = [
+    "---",
+    "format: slides",
+    "---",
+    "",
+    "---",
+    "format: document",
+    "---",
+    "# First",
+    "",
+    "---",
+    "",
+    "# Second",
+  ].join("\n");
+  const slides = buildDeckSlides(markdown);
+  assert.equal(slides.length, 2);
+  assert.equal(isDocumentDeck(slides), false);
+  assert.ok(slides.every((slide) => !/^format:/m.test(slide)));
+  assert.equal(createOutputSnapshot({
+    slides, mode: "deck", index: 0, theme: "dark", themeLocked: false,
+  }).format, "slides");
+});
+
+test("document parsing skips reveal compilation and returns empty reveal structures", () => {
+  const markdown = [
+    "---",
+    "format: document",
+    "---",
+    "",
+    "<!-- markdstage: reveal=list-items -->",
+    "",
+    "No list follows the directive.",
+  ].join("\n");
+  const parsed = parseSlideMarkdown(markdown, markedLexer);
+  assert.deepEqual(parsed.revealSchedule, {
+    lists: [],
+    listCount: 0,
+    architectures: [],
+    blocks: [],
+    schedule: [],
+  });
+  assert.deepEqual(parsed.revealBlocks, []);
+});
+
 test("documents get no back cover and must be opened as one fragment", () => {
   const slides = buildDeckSlides(DOCUMENT);
   assert.deepEqual(ensureBackCover(slides), slides);
@@ -67,6 +116,14 @@ test("documents get no back cover and must be opened as one fragment", () => {
   const invalid = classifyOpenInput({ slides: [...slides, "# More"] });
   assert.equal(invalid.kind, "invalid");
   assert.match(invalid.message, /single Markdown string/);
+  assert.throws(() => ensureBackCover([...slides, "# More"]), {
+    code: "invalid_document_deck",
+    message: /exactly one Markdown fragment/,
+  });
+  assert.throws(() => createOutputSnapshot({
+    slides: [...slides, "# More"], mode: "deck", index: 0,
+    theme: "dark", themeLocked: false,
+  }), { code: "invalid_document_deck" });
 });
 
 test("slide-only outputs reject documents and PDF uses A4 paper", () => {
@@ -100,5 +157,6 @@ test("document sessions report format and ignore slide reveal directives", async
   assert.equal(snapshot.format, "document");
   assert.equal(snapshot.total, 1);
   assert.equal(snapshot.revealTotal, 0);
+  assert.equal(createOutputSnapshot(session).format, "document");
   assert.equal(snapshotSession({ ...session, slides: ["# Slide"] }).format, "slides");
 });

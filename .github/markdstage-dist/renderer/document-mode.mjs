@@ -34,6 +34,14 @@ export function isDocumentDeck(slides) {
   return Array.isArray(slides) && slides.length > 0 && isDocumentMarkdown(slides[0]);
 }
 
+/** Reject a document marker combined with additional slide fragments. */
+export function assertValidDocumentDeck(slides) {
+  if (!isDocumentDeck(slides) || slides.length === 1) return;
+  const error = new Error("A document (format: document) must contain exactly one Markdown fragment.");
+  error.code = "invalid_document_deck";
+  throw error;
+}
+
 const UNSUPPORTED_LABELS = Object.freeze({
   pptx: "PowerPoint export",
   capture: "PNG slide capture",

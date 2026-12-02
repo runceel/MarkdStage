@@ -9,7 +9,9 @@ import { validateBackgrounds } from "./workspace-assets.mjs";
 import { MarkdStageError } from "./errors.mjs";
 import { markedLexer } from "../renderer/marked-lexer.mjs";
 import { parseRevealSchedule } from "../renderer/reveal-schedule.mjs";
-import { DOCUMENT_FORMAT, isDocumentDeck } from "../renderer/document-mode.mjs";
+import {
+  assertValidDocumentDeck, DOCUMENT_FORMAT, isDocumentDeck,
+} from "../renderer/document-mode.mjs";
 
 export function clampIndex(value, total) {
   const index = Number(value);
@@ -57,6 +59,7 @@ export async function prepareSessionDeck(session, io, sourceName, options = {}, 
     throw new MarkdStageError("invalid_input", "Deck options must contain string theme and themeFile values.");
   }
   const { markdown, slides } = deck ?? await readMarkdownDeck(sourceName, io);
+  assertValidDocumentDeck(slides);
   await validateBackgrounds(io, sourceName, slides);
   const requestedTheme = Object.hasOwn(options, "theme") ? options.theme : session.requestedTheme;
   const requestedThemeFile = Object.hasOwn(options, "themeFile") ? options.themeFile : session.requestedThemeFile;
@@ -133,6 +136,7 @@ export function requireDeck(session) {
 }
 
 export function snapshotSession(session, { offset = 0 } = {}) {
+  assertValidDocumentDeck(session.slides);
   const index = clampIndex(session.index + clampOffset(offset), session.slides.length);
   return {
     version: session.version, deckVersion: session.deckVersion,

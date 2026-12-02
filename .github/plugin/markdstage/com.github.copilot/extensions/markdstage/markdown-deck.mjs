@@ -27,7 +27,8 @@ const META_COMMENT = /^[ \t]*#/;
 //   front matter is also the first slide's front matter, so it still applies there.
 // - page: Sequence numbers are slide-specific; a deck-wide value has no meaning.
 // - background-image: An explicit image overrides only its own slide's background.
-const NON_INHERITED_KEYS = new Set(["layout", "page", "background-image"]);
+// - format: Selects a file-level mode and cannot be overridden by one slide.
+const NON_INHERITED_KEYS = new Set(["layout", "page", "background-image", "format"]);
 
 // Layouts that do not receive automatic page numbers (cover, section divider, and back cover).
 const UNNUMBERED_LAYOUTS = new Set(["title", "section", "backcover"]);
@@ -221,7 +222,11 @@ export function buildDeckSlides(text) {
       ) continue;
       meta.set(key, entry);
     }
-    for (const [key, entry] of slide.meta) meta.set(key, entry);
+    // `format` selects a file-level mode; slide-local metadata cannot change
+    // the mode of an otherwise ordinary deck.
+    for (const [key, entry] of slide.meta) {
+      if (key !== "format") meta.set(key, entry);
+    }
     return { meta, body: slide.body };
   });
 

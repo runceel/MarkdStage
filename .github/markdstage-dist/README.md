@@ -351,7 +351,9 @@ mode, and a document has no back cover, slide layouts, `size`, background
 images, footers, or reveal steps. Markdown, themes, code, tables, Mermaid,
 Architecture DSL, Archify, and Adaptive Cards use the same shared renderer.
 Architecture diagrams keep their 1280x720 coordinate canvas and scale down to
-the page width, including any empty canvas area.
+the page width, including any empty canvas area. Wide tables stay within the page
+width by scaling their cell text and spacing to fit; review very wide tables in
+the PDF because dense columns may be hard to read.
 
 The preview is one continuous A4-width page that scales down to fit narrow
 panes. PDF export prints A4 portrait pages and Chromium chooses page breaks

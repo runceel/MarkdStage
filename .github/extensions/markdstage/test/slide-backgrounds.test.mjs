@@ -4,8 +4,11 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseSlideBackground } from "../renderer/slide-background.mjs";
+import { isDocumentDeck } from "../renderer/document-mode.mjs";
 import { THEME_ASSET_MAX_BYTES } from "../renderer/theme.mjs";
-import { loadSlideBackgrounds, resolveSlideBackgroundFile } from "../runtime/slide-backgrounds.mjs";
+import {
+  loadSlideBackgrounds, resolveSlideBackgroundFile, validateSlideBackgroundForDeck,
+} from "../runtime/slide-backgrounds.mjs";
 import { createDeckSession } from "../runtime/deck-session.mjs";
 import { withDeckServer } from "../../../../packages/markdstage-cli/src/deck.mjs";
 
@@ -74,6 +77,25 @@ test("background validation accepts the size boundary, rejects oversize and miss
   });
   await assert.rejects(loadSlideBackgrounds(root, "", [slide("")]), { code: "invalid_slide_background" });
   await loadSlideBackgrounds(root, "../unused.md", ["# No background"]);
+});
+
+test("document backgrounds are ignored before workspace asset lookup", async (t) => {
+  const root = await workspace(t);
+  const document = [
+    "---",
+    "format: document",
+    "background-image: /assets/missing.png",
+    "---",
+    "# Report",
+  ].join("\n");
+  await loadSlideBackgrounds(root, "report.md", [document]);
+
+  const slideDeck = ["# First", document];
+  assert.equal(isDocumentDeck(slideDeck), false);
+  await assert.rejects(
+    validateSlideBackgroundForDeck(root, "slides.md", slideDeck[1], slideDeck),
+    { code: "slide_background_not_found" },
+  );
 });
 
 test("background assets cannot escape through file or assets-folder symlinks", async (t) => {

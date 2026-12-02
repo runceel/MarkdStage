@@ -12,12 +12,23 @@ const A4_HEIGHT_PT = (297 / 25.4) * 72;
 const PARAGRAPH = "Document mode keeps normal Markdown flow on A4 portrait pages. ".repeat(12);
 const SECTIONS = Array.from({ length: 10 }, (_, index) =>
   [`## Section ${index + 1}`, "", PARAGRAPH, "", "- first", "- second", ""].join("\n"));
-
+const WIDE_TABLE_HEADERS = Array.from({ length: 40 }, (_, index) => `Column${index + 1}`);
+const WIDE_TABLE = [
+  `| ${WIDE_TABLE_HEADERS.join(" | ")} |`,
+  `| ${WIDE_TABLE_HEADERS.map(() => "---").join(" | ")} |`,
+  `| ${WIDE_TABLE_HEADERS.map((_, index) => `value${index + 1}`).join(" | ")} |`,
+].join("\n");
+const VERY_WIDE_TABLE_HEADERS = Array.from({ length: 80 }, (_, index) => `Field${index + 1}`);
+const VERY_WIDE_TABLE = [
+  `| ${VERY_WIDE_TABLE_HEADERS.join(" | ")} |`,
+  `| ${VERY_WIDE_TABLE_HEADERS.map(() => "---").join(" | ")} |`,
+  `| ${VERY_WIDE_TABLE_HEADERS.map((_, index) => `entry${index + 1}`).join(" | ")} |`,
+].join("\n");
 const DOCUMENT = [
   "---",
   "format: document",
   "---",
-  "# Report",
+  `# ${"unbroken-heading-token-".repeat(12)}`,
   "",
   "Intro.",
   "",
@@ -26,9 +37,11 @@ const DOCUMENT = [
   "After the rule.",
   "",
   ...SECTIONS,
-  "| Column | Value |",
-  "|---|---|",
-  `| wide | ${"cell ".repeat(60)} |`,
+  `An unbroken URL and inline-code token must wrap: https://example.test/${"long-path-segment-".repeat(12)} \`${"inline-code-token-".repeat(12)}\`.`,
+  "",
+  WIDE_TABLE,
+  "",
+  VERY_WIDE_TABLE,
   "",
   "```mermaid",
   "flowchart LR",
@@ -39,6 +52,82 @@ const DOCUMENT = [
 
 function isA4Portrait({ width, height }, tolerancePt = 2) {
   return Math.abs(width - A4_WIDTH_PT) <= tolerancePt && Math.abs(height - A4_HEIGHT_PT) <= tolerancePt;
+}
+
+async function measureTableLayout(deck, index = 0) {
+  return deck.locator("table").nth(index).evaluate((table) => {
+    const body = table.closest(".body");
+    const tableRect = table.getBoundingClientRect();
+    const bodyRect = body.getBoundingClientRect();
+    const issues = [];
+    const cells = [...table.querySelectorAll("th,td")].map((cell, index) => {
+      const rect = cell.getBoundingClientRect();
+      const style = getComputedStyle(cell);
+      const scaleX = rect.width / cell.offsetWidth;
+      const scaleY = rect.height / cell.offsetHeight;
+      const padding = {
+        left: Number.parseFloat(style.paddingLeft) * scaleX,
+        right: Number.parseFloat(style.paddingRight) * scaleX,
+        top: Number.parseFloat(style.paddingTop) * scaleY,
+        bottom: Number.parseFloat(style.paddingBottom) * scaleY,
+      };
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      const textRects = [...range.getClientRects()].filter((item) => item.width > 0 && item.height > 0)
+        .map((item) => ({
+          left: item.left, right: item.right, top: item.top, bottom: item.bottom,
+        }));
+      if (cell.textContent.trim() && textRects.length === 0) {
+        issues.push(`text in cell ${index} has no measurable bounds`);
+      }
+      return {
+        index,
+        text: cell.textContent.trim(),
+        left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+        contentLeft: rect.left + padding.left,
+        contentRight: rect.right - padding.right,
+        contentTop: rect.top + padding.top,
+        contentBottom: rect.bottom - padding.bottom,
+        textRects,
+      };
+    });
+    if (tableRect.left < bodyRect.left - 1 || tableRect.right > bodyRect.right + 1) {
+      issues.push("table escapes document body");
+    }
+    for (const cell of cells) {
+      if (cell.left < tableRect.left - 1 || cell.right > tableRect.right + 1) {
+        issues.push(`cell ${cell.index} escapes table`);
+      }
+      for (const textRect of cell.textRects) {
+        if (textRect.left < cell.contentLeft - 1 || textRect.right > cell.contentRight + 1
+          || textRect.top < cell.contentTop - 1 || textRect.bottom > cell.contentBottom + 1) {
+          issues.push(`text in cell ${cell.index} escapes its padded content box`);
+        }
+      }
+    }
+    const overlaps = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+    for (let first = 0; first < cells.length; first += 1) {
+      for (let second = first + 1; second < cells.length; second += 1) {
+        if (overlaps(cells[first], cells[second])) {
+          issues.push(`cells ${cells[first].index} and ${cells[second].index} overlap`);
+        }
+        for (const firstText of cells[first].textRects) {
+          for (const secondText of cells[second].textRects) {
+            if (overlaps(firstText, secondText)) {
+              issues.push(`text in cells ${cells[first].index} and ${cells[second].index} overlaps`);
+            }
+          }
+        }
+      }
+    }
+    return {
+      columns: table.querySelectorAll("tr:first-child th").length,
+      cellCount: cells.length,
+      lastCell: cells.at(-1),
+      issues,
+    };
+  });
 }
 
 test("document print mode paginates one continuous flow onto multiple A4 portrait pages", async ({ page }) => {
@@ -56,9 +145,44 @@ test("document print mode paginates one continuous flow onto multiple A4 portrai
     await expect(page.locator("#stage .backcover, #stage footer")).toHaveCount(0);
 
     await page.emulateMedia({ media: "print" });
-    // Content must fit the A4 content width (210mm - 2 x 16mm margins) without horizontal overflow.
+    // Prose and a 40-column table must fit the A4 content width in print as well as preview.
     const overflow = await page.locator("#stage > .deck").evaluate((deck) => deck.scrollWidth - deck.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
+    const printTableLayout = await measureTableLayout(page.locator("#stage > .deck"));
+    expect(printTableLayout.columns).toBe(40);
+    expect(printTableLayout.cellCount).toBe(80);
+    expect(printTableLayout.lastCell.index).toBe(79);
+    expect(printTableLayout.lastCell.text).toBe("value40");
+    expect(printTableLayout.lastCell.textRects.length).toBeGreaterThan(0);
+    expect(printTableLayout.issues, JSON.stringify(printTableLayout.issues, null, 2)).toEqual([]);
+    const printVeryWideTableLayout = await measureTableLayout(page.locator("#stage > .deck"), 1);
+    expect(printVeryWideTableLayout.columns).toBe(80);
+    expect(printVeryWideTableLayout.cellCount).toBe(160);
+    expect(printVeryWideTableLayout.lastCell.text).toBe("entry80");
+    expect(printVeryWideTableLayout.issues, JSON.stringify(printVeryWideTableLayout.issues, null, 2)).toEqual([]);
+    const printHeading = page.locator("#stage > .deck h1").first();
+    await expect(printHeading).toHaveCount(1);
+    const printHeadingFit = await printHeading.evaluate((heading) => {
+      const range = document.createRange();
+      range.selectNodeContents(heading);
+      const documentPage = heading.closest(".deck");
+      return {
+        overflow: heading.scrollWidth - heading.clientWidth,
+        left: heading.getBoundingClientRect().left,
+        right: heading.getBoundingClientRect().right,
+        placement: heading.closest(".body") ? "body" : heading.closest("header") ? "header" : "other",
+        headerWrap: getComputedStyle(documentPage.querySelector(":scope > header")).overflowWrap,
+        textRects: [...range.getClientRects()].map((rect) => ({ left: rect.left, right: rect.right })),
+      };
+    });
+    expect(printHeadingFit.overflow).toBeLessThanOrEqual(1);
+    expect(printHeadingFit.placement).toBe("body");
+    expect(printHeadingFit.headerWrap).toBe("anywhere");
+    expect(printHeadingFit.textRects.length).toBeGreaterThan(0);
+    expect(printHeadingFit.textRects.every((rect) => rect.left >= printHeadingFit.left - 1
+      && rect.right <= printHeadingFit.right + 1)).toBe(true);
+    await expect(page.locator("#stage > .deck p").filter({ hasText: "An unbroken URL" }))
+      .toHaveJSProperty("scrollWidth", await page.locator("#stage > .deck p").filter({ hasText: "An unbroken URL" }).evaluate((p) => p.clientWidth));
 
     const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
     const summary = inspectPdf(pdf);
@@ -82,6 +206,52 @@ test("document preview is a continuous A4-width page without slide controls", as
     await expect(deck).toHaveCount(1);
     await expect(frame.locator("body")).toHaveClass(/document-mode/);
     await expect(deck.locator("hr")).toHaveCount(1);
+    const flowFit = await deck.locator(".body").evaluate((body) => {
+      const paragraph = [...body.querySelectorAll("p")].find((item) => item.textContent.includes("An unbroken URL"));
+      return {
+        paragraphOverflow: paragraph.scrollWidth - paragraph.clientWidth,
+      };
+    });
+    expect(flowFit.paragraphOverflow).toBeLessThanOrEqual(1);
+    const previewTableLayout = await measureTableLayout(deck);
+    expect(previewTableLayout.columns).toBe(40);
+    expect(previewTableLayout.cellCount).toBe(80);
+    expect(previewTableLayout.lastCell.index).toBe(79);
+    expect(previewTableLayout.lastCell.text).toBe("value40");
+    expect(previewTableLayout.lastCell.textRects.length).toBeGreaterThan(0);
+    expect(previewTableLayout.issues, JSON.stringify({
+      count: previewTableLayout.issues.length,
+      first: previewTableLayout.issues.slice(0, 10),
+    }, null, 2)).toEqual([]);
+    const previewVeryWideTableLayout = await measureTableLayout(deck, 1);
+    expect(previewVeryWideTableLayout.columns).toBe(80);
+    expect(previewVeryWideTableLayout.cellCount).toBe(160);
+    expect(previewVeryWideTableLayout.lastCell.text).toBe("entry80");
+    expect(previewVeryWideTableLayout.issues, JSON.stringify({
+      count: previewVeryWideTableLayout.issues.length,
+      first: previewVeryWideTableLayout.issues.slice(0, 10),
+    }, null, 2)).toEqual([]);
+    const previewHeading = deck.locator("h1").first();
+    await expect(previewHeading).toHaveCount(1);
+    const previewHeadingFit = await previewHeading.evaluate((heading) => {
+      const range = document.createRange();
+      range.selectNodeContents(heading);
+      const documentPage = heading.closest(".deck");
+      return {
+        overflow: heading.scrollWidth - heading.clientWidth,
+        left: heading.getBoundingClientRect().left,
+        right: heading.getBoundingClientRect().right,
+        placement: heading.closest(".body") ? "body" : heading.closest("header") ? "header" : "other",
+        headerWrap: getComputedStyle(documentPage.querySelector(":scope > header")).overflowWrap,
+        textRects: [...range.getClientRects()].map((rect) => ({ left: rect.left, right: rect.right })),
+      };
+    });
+    expect(previewHeadingFit.overflow).toBeLessThanOrEqual(1);
+    expect(previewHeadingFit.placement).toBe("body");
+    expect(previewHeadingFit.headerWrap).toBe("anywhere");
+    expect(previewHeadingFit.textRects.length).toBeGreaterThan(0);
+    expect(previewHeadingFit.textRects.every((rect) => rect.left >= previewHeadingFit.left - 1
+      && rect.right <= previewHeadingFit.right + 1)).toBe(true);
     await expect(frame.locator("#navExportPptx")).toBeHidden();
     await expect(frame.locator("#navPresent")).toBeHidden();
     const size = await deck.evaluate((element) => ({

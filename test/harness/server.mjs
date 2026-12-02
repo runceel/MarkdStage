@@ -38,6 +38,7 @@ import {
   listMarkdownFiles,
 } from "../../.github/extensions/markdstage/scripts/markdown-files.mjs";
 import { buildDeckSlides } from "../../.github/extensions/markdstage/markdown-deck.mjs";
+import { DOCUMENT_FORMAT, isDocumentDeck } from "../../.github/extensions/markdstage/renderer/document-mode.mjs";
 import { markedLexer } from "../../.github/extensions/markdstage/renderer/marked-lexer.mjs";
 import { parseRevealSchedule } from "../../.github/extensions/markdstage/renderer/reveal-schedule.mjs";
 import { createMarkdownWatcher } from "../../.github/extensions/markdstage/scripts/markdown-watcher.mjs";
@@ -338,6 +339,7 @@ export async function startHarness({
         markdown: state.slides[targetIndex] ?? "",
         index: targetIndex,
         total: state.slides.length,
+        format: isDocumentDeck(state.slides) ? DOCUMENT_FORMAT : "slides",
         revealStep,
         revealTotal,
         revealTotals: state.revealSchedules.map((schedule) => schedule.length),

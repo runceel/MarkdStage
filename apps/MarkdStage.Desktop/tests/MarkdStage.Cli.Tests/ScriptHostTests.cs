@@ -154,6 +154,24 @@ public sealed class ScriptHostTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task PackagedRuntimePublishesDocumentFormatInSnapshot()
+    {
+        await WithPackagedHostAsync(async (host, _, root, _) =>
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "document.md"),
+                "---\nformat: document\n---\n# Report\n\nDocument body.\n");
+            var received = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.SnapshotChanged += value => received.TrySetResult(value);
+
+            await host.InvokeAsync("initialize", new { workspace = root });
+            await host.InvokeAsync("load", new { path = "document.md" });
+
+            var snapshot = await received.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("document", snapshot.GetProperty("format").GetString());
+        });
+    }
+
+    [Fact]
     public async Task NativeWebViewMappingServesPackagedValidationModulesAndLockedSdkChunks()
     {
         using var modules = JsonDocument.Parse(await File.ReadAllTextAsync(

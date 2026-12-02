@@ -1,4 +1,4 @@
-import { isDocumentDeck } from "./renderer/document-mode.mjs";
+import { assertValidDocumentDeck, isDocumentDeck } from "./renderer/document-mode.mjs";
 
 const DEFAULT_BACKCOVER = ["---", "layout: backcover", "---", ""].join("\n");
 
@@ -34,6 +34,7 @@ function readLayout(markdown) {
 
 export function ensureBackCover(slides) {
   if (!slides.length) return slides;
+  assertValidDocumentDeck(slides);
   // Documents (ADR 0012) are one continuous flow without slide-only back covers.
   if (isDocumentDeck(slides)) return slides;
   if (readLayout(slides[slides.length - 1]) === "backcover") return slides;

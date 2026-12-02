@@ -45,8 +45,8 @@ import {
   DOCUMENT_PAGE_HEIGHT_PX,
   DOCUMENT_PAGE_WIDTH_PX,
   UNSUPPORTED_FOR_DOCUMENT,
+  assertValidDocumentDeck,
   isDocumentDeck,
-  isDocumentMarkdown,
   unsupportedForDocumentMessage,
 } from "./document-mode.mjs";
 
@@ -142,6 +142,7 @@ let pointerNavigationEnabled = true;
 let moreControlsOpen = false;
 // Markdown for the most recently rendered slide, retained for editing-mode rerenders.
 let lastMarkdown = "";
+let deckFormat = "slides";
 // Editing UI attached to the rendered slide; destroyed on every rerender.
 let architectureEditors = [];
 // Serialize saves from every Architecture block so each request uses the deck
@@ -1067,15 +1068,15 @@ function createSlide(
   markdown,
   fallbackTheme,
   themeLocked = deckThemeLocked,
-  { backgroundImage: backgroundOverride } = {},
+  { backgroundImage: backgroundOverride, documentPage: isDocumentPage = false } = {},
 ) {
   const placeholder = !nonEmpty(markdown);
   const md = placeholder ? PLACEHOLDER : markdown;
   // Documents are one continuous A4 page flow: slide layouts, size presets,
   // backgrounds, footers, and reveal steps do not apply.
-  const documentPage = !placeholder && isDocumentMarkdown(md);
+  const documentPage = !placeholder && isDocumentPage;
   documentRenderActive = documentPage;
-  const parsed = parseSlideMarkdown(md, window.marked);
+  const parsed = parseSlideMarkdown(md, window.marked, { document: documentPage });
   const { meta } = parsed;
 
   const layout = documentPage ? "" : (meta.layout || "").toLowerCase();
@@ -1372,7 +1373,7 @@ function renderSlide(markdown) {
   architectureEditors = [];
   applyCustomThemeCss(customThemeCss);
   const token = ++renderToken;
-  const documentPage = !surfaceMode && isDocumentMarkdown(lastMarkdown);
+  const documentPage = !surfaceMode && deckFormat === "document";
   const documentChanged = documentDeck !== documentPage;
   documentDeck = documentPage;
   document.body.classList.toggle("document-mode", documentPage);
@@ -1418,12 +1419,13 @@ function renderSlide(markdown) {
     return;
   }
   disposeScrollView();
-  const slide = createSlide(markdown, deckTheme);
+  const slide = createSlide(markdown, deckTheme, deckThemeLocked, { documentPage });
   document.title = slide.title;
   document.documentElement.setAttribute("data-theme", slide.theme);
 
   document.body.classList.add("mermaid-loading");
   document.getElementById("stage").replaceChildren(slide.deck);
+  if (documentPage) fitDocumentTables(slide.deck);
   updateArchitectureEditButton();
   if (layoutFrame) {
     cancelAnimationFrame(layoutFrame);
@@ -1473,6 +1475,17 @@ function renderSlide(markdown) {
       refreshLayout();
     }
   });
+}
+
+function fitDocumentTables(deck) {
+  for (const table of deck.querySelectorAll(".body table")) {
+    const firstRow = table.rows[0];
+    if (!firstRow) continue;
+    const columns = [...firstRow.cells].reduce((total, cell) => total + cell.colSpan, 0);
+    if (columns > 0) {
+      table.style.setProperty("--document-table-scale", String(Math.min(1, 40 / columns)));
+    }
+  }
 }
 
 function afterLayout() {
@@ -3598,6 +3611,7 @@ async function renderPptxDeck(
   themeLocked = false,
   options = {},
 ) {
+  assertValidDocumentDeck(slides);
   if (isDocumentDeck(slides)) {
     throw new Error(`${UNSUPPORTED_FOR_DOCUMENT}: ${unsupportedForDocumentMessage("pptx")}`);
   }
@@ -3738,13 +3752,19 @@ async function renderPrintDeck(
   themeMetadata = null,
   themeLocked = false,
   requestedIndex,
+  format,
 ) {
+  assertValidDocumentDeck(slides);
+  const actualFormat = isDocumentDeck(slides) ? "document" : "slides";
+  if (format && format !== actualFormat) {
+    throw new Error("PDF export format does not match the document front matter.");
+  }
   deckTheme = normalizeTheme(theme);
   deckThemeLocked = Boolean(themeLocked);
   customThemeMeta = themeMetadata && typeof themeMetadata === "object" ? themeMetadata : null;
   applyCustomThemeCss(customCss);
   document.documentElement.setAttribute("data-theme", deckTheme);
-  if (isDocumentDeck(slides)) {
+  if (actualFormat === "document") {
     return renderPrintDocument(slides, requestedIndex);
   }
   document.body.classList.add("print-mode", "fixed-output-mode", "mermaid-loading");
@@ -3783,9 +3803,10 @@ async function renderPrintDocument(slides, requestedIndex) {
     pageStyle.textContent = "@page{size:A4 portrait;margin:18mm 16mm;}";
     document.head.appendChild(pageStyle);
   }
-  const slide = createSlide(slides[0], deckTheme);
+  const slide = createSlide(slides[0], deckTheme, deckThemeLocked, { documentPage: true });
   const stage = document.getElementById("stage");
   stage.replaceChildren(slide.deck);
+  fitDocumentTables(slide.deck);
   document.title = slide.title || "MarkdStage";
   document.documentElement.setAttribute("data-theme", slide.theme);
 
@@ -3834,6 +3855,7 @@ async function initPrint(params) {
     ) {
       throw new Error("PDF export data does not contain a valid deck.");
     }
+    assertValidDocumentDeck(data.slides);
     const layout = await renderPrintDeck(
       data.slides,
       data.theme,
@@ -3842,6 +3864,7 @@ async function initPrint(params) {
       data.themeLocked,
       params.has("layout-index") && /^\d+$/.test(params.get("layout-index"))
         ? Number(params.get("layout-index")) : undefined,
+      data.format,
     );
     await reportOutputStatus(token, "ready", "", layout);
   } catch (error) {
@@ -3862,9 +3885,6 @@ async function renderCaptureSlide(
   themeMetadata = null,
   themeLocked = false,
 ) {
-  if (isDocumentMarkdown(markdown)) {
-    throw new Error(`${UNSUPPORTED_FOR_DOCUMENT}: ${unsupportedForDocumentMessage("capture")}`);
-  }
   deckTheme = normalizeTheme(theme);
   deckThemeLocked = Boolean(themeLocked);
   customThemeMeta = themeMetadata && typeof themeMetadata === "object" ? themeMetadata : null;
@@ -3917,6 +3937,10 @@ async function initCapture(params) {
       !data.slides.every((slide) => typeof slide === "string")
     ) {
       throw new Error("PNG capture data does not contain a valid deck.");
+    }
+    assertValidDocumentDeck(data.slides);
+    if (data.format === "document" || isDocumentDeck(data.slides)) {
+      throw new Error(`${UNSUPPORTED_FOR_DOCUMENT}: ${unsupportedForDocumentMessage("capture")}`);
     }
     const index = Number.parseInt(params.get("index") || "", 10);
     if (!Number.isInteger(index) || index < 0 || index >= data.slides.length) {
@@ -4511,6 +4535,9 @@ async function fetchState() {
   // double-render (which would re-trigger the mermaid loading veil).
   if (typeof data.version === "number" && data.version <= currentVersion) return;
   currentVersion = typeof data.version === "number" ? data.version : currentVersion;
+  if (typeof data.format === "string") {
+    deckFormat = data.format === "document" ? "document" : "slides";
+  }
   if (typeof data.index === "number") navIndex = data.index;
   if (typeof data.total === "number") navTotal = data.total;
   if (typeof data.revealStep === "number") navRevealStep = data.revealStep;

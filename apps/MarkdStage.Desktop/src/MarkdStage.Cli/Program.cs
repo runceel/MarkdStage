@@ -139,6 +139,11 @@ internal static class Program
         };
         if (args.IsPresentation)
         {
+            if (args.Command == "present" && session.GetSnapshot().IsDocument)
+                throw new CliException(
+                    "unsupported_for_document",
+                    "Presenting is not available for document-format Markdown (format: document). Export it as PDF instead.",
+                    2);
             var sourceMode = file is not null && args.Has("watch") ? "live" : "snapshot";
             if (sourceMode == "live") await scripts.InvokeAsync("sourceMode", new { body = new { mode = sourceMode } });
             var url = server.BaseUri!.AbsoluteUri + (args.Command == "present" ? "?presenter=1" : "");

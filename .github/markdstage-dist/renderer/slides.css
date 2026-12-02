@@ -914,6 +914,9 @@ body.document-mode #navList,body.document-mode #navIssues{display:none!important
 }
 .deck.document-page::before{display:none;}
 .deck.document-page>header:empty{display:none;}
+.deck.document-page{
+  overflow-wrap:anywhere;
+}
 .deck.document-page .body{
   display:block;overflow:visible;min-height:0;line-height:1.6;
   font-size:var(--slide-body-size);
@@ -934,6 +937,13 @@ body.document-mode #navList,body.document-mode #navIssues{display:none!important
 .deck.document-page pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;
   box-shadow:none;}
 .deck.document-page pre code.hljs{overflow:visible;white-space:pre-wrap;}
+.deck.document-page table{
+  width:100%;max-width:100%;table-layout:fixed;
+  font-size:calc(var(--table-font-size,.9em)*var(--document-table-scale,1));
+}
+.deck.document-page table:has(th:nth-child(10)) :is(td,th){
+  padding-inline:calc(.15em*var(--document-table-scale,1));
+}
 .deck.document-page :is(td,th){overflow-wrap:anywhere;}
 .deck.document-page img:not(.slide-background){max-width:100%;max-height:230mm;height:auto;}
 .deck.document-page pre.mermaid svg,

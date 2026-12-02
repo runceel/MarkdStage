@@ -255,6 +255,9 @@ public sealed partial class MainPage : Page
     public async Task ApplyActivationAsync(DesktopActivationRequest request)
     {
         if (request.Mode != "present") await _presenterWindowService.StopAsync();
+        else if (_session.GetSnapshot().IsDocument)
+            throw new InvalidOperationException(
+                "Presenting is not available for document-format Markdown (format: document). Export it as PDF instead.");
         if (request.File is null)
         {
             WorkspaceStartScreen.Visibility = Visibility.Visible;

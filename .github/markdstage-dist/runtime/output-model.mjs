@@ -22,8 +22,10 @@ export function decodeBase64(data) {
 
 export function createOutputSnapshot(inst, requestedTheme) {
   const theme = requestedTheme === undefined ? inst.theme : normalizeTheme(requestedTheme);
+  const slides = getOutputSnapshotSlides(inst);
   return {
-    slides: getOutputSnapshotSlides(inst),
+    slides,
+    format: isDocumentDeck(slides) ? "document" : "slides",
     theme,
     themeLocked: inst.themeLocked,
     customThemeCss: inst.customThemeCss,
@@ -51,6 +53,7 @@ export function pdfPaperSize(slides) {
 export function createOutputJob(snapshot, kind, options = {}) {
   return {
     slides: snapshot.slides,
+    format: snapshot.format,
     theme: snapshot.theme,
     themeLocked: snapshot.themeLocked,
     customThemeCss: snapshot.customThemeCss,

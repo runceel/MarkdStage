@@ -77,7 +77,7 @@ import {
 import { markedLexer } from "./renderer/marked-lexer.mjs";
 import { parseRevealSchedule } from "./renderer/reveal-schedule.mjs";
 import {
-  isDocumentDeck, UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage,
+  assertValidDocumentDeck, isDocumentDeck, UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage,
 } from "./renderer/document-mode.mjs";
 import { MarkdStageError } from "./runtime/errors.mjs";
 import { advanceSession, navigateSession } from "./runtime/session-state.mjs";
@@ -100,7 +100,11 @@ import {
   inspectLayout as runtimeInspectLayout,
 } from "./runtime/output.mjs";
 import { loadCustomTheme as runtimeLoadCustomTheme } from "./runtime/custom-theme.mjs";
-import { loadSlideBackgrounds, resolveSlideBackgroundFile } from "./runtime/slide-backgrounds.mjs";
+import {
+  loadSlideBackgrounds,
+  resolveSlideBackgroundFile,
+  validateSlideBackgroundForDeck,
+} from "./runtime/slide-backgrounds.mjs";
 import { clampIndex, resolveDeckTheme } from "./runtime/deck-session.mjs";
 import { DEFAULT_VIEW_MODE, parseViewMode } from "./renderer/view-mode.mjs";
 import { createNodeIO } from "./runtime/io-node.mjs";
@@ -702,6 +706,13 @@ async function applyDeckNow(
     preserveCurrentIndex = false,
   },
 ) {
+  let nextSlides;
+  try {
+    assertValidDocumentDeck(slides);
+    nextSlides = ensureBackCover(slides.slice());
+  } catch (error) {
+    throw new CanvasError(error.code || "invalid_document_deck", error.message);
+  }
   let nextSourceName = inst.sourceName;
   if (typeof sourceName === "string" && sourceName.trim()) {
     const requested = sourceName.trim();
@@ -724,6 +735,7 @@ async function applyDeckNow(
   const custom = selection.theme === "custom"
     ? await loadCustomTheme(inst, nextSourceName, selection.themeFile)
     : { file: "", css: "", dir: "", metadata: null, assets: [] };
+  if (isDocumentDeck(nextSlides)) await stopPresenter(inst);
   if (!preserveSourceWatcher) stopSourceWatcher(inst);
   inst.sourceName = nextSourceName;
   inst.theme = selection.theme;
@@ -748,7 +760,7 @@ async function applyDeckNow(
     inst.sourceWatchStatus = "inactive";
     inst.sourceWatchError = "";
   }
-  inst.slides = ensureBackCover(slides.slice());
+  inst.slides = nextSlides;
   inst.revealSchedules = compileRevealSchedules(inst.slides);
   inst.index = clampIndex(preserveCurrentIndex ? inst.index : index ?? 0, inst.slides.length);
   inst.deckVersion += 1;
@@ -1220,6 +1232,15 @@ async function startServer(inst) {
       return;
     }
     if (pathname === "/state") {
+      const stateSlides = getExportSlides(inst);
+      try {
+        assertValidDocumentDeck(stateSlides);
+      } catch (error) {
+        res.statusCode = 409;
+        res.setHeader("Content-Type", "application/json; charset=utf-8");
+        res.end(JSON.stringify({ error: error.code || "invalid_document_deck", message: error.message }));
+        return;
+      }
       const offset = Math.max(
         -1,
         Math.min(1, Number.parseInt(requestUrl.searchParams.get("offset") || "0", 10) || 0),
@@ -1251,6 +1272,7 @@ async function startServer(inst) {
           revealStep,
           revealTotal: inst.revealSchedules[targetIndex]?.length || 0,
           theme: inst.theme,
+          format: isDocumentDeck(stateSlides) ? "document" : "slides",
           themeLocked: inst.themeLocked,
           customThemeFile: inst.customThemeFile,
           customThemeCss: inst.customThemeCss,
@@ -1434,6 +1456,7 @@ async function startServer(inst) {
       res.end(
         JSON.stringify({
           slides: snapshot.slides,
+          format: snapshot.format,
           theme: snapshot.theme,
           themeLocked: snapshot.themeLocked,
           customThemeCss: snapshot.customThemeCss,
@@ -2467,11 +2490,23 @@ const session = await joinSession({
             }
             activateInstance(inst);
             await serializeArchitectureEdit(inst, async () => {
+              const candidateSlides = getExportSlides(inst);
+              if (!candidateSlides.length) candidateSlides.push(markdown);
+              else candidateSlides[clampIndex(inst.index, candidateSlides.length)] = markdown;
               try {
-                await loadSlideBackgrounds(inst.workspaceRoot, inst.sourceName, [markdown]);
+                assertValidDocumentDeck(candidateSlides);
+              } catch (error) {
+                throw new CanvasError(error.code || "invalid_document_deck", error.message);
+              }
+              try {
+                await validateSlideBackgroundForDeck(
+                  inst.workspaceRoot, inst.sourceName, markdown, candidateSlides,
+                );
               } catch (error) {
                 throw toCanvasError(error);
               }
+              const documentDeck = isDocumentDeck(candidateSlides);
+              if (documentDeck) await stopPresenter(inst);
               inst.markdown = markdown;
               inst.mode = "adhoc";
               stopSourceWatcher(inst);
