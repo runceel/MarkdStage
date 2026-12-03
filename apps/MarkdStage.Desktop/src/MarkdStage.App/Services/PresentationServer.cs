@@ -217,6 +217,7 @@ internal sealed class PresentationServer(
                 version = snapshot.Version,
                 deckVersion = snapshot.DeckVersion,
                 markdown,
+                format = snapshot.Format,
                 index = targetIndex,
                 total = snapshot.Total,
                 revealStep = targetIndex == snapshot.Index

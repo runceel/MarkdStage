@@ -156,6 +156,11 @@ CLI の `--output` で別名を指定してください。
 見出しは続く本文と同じページに置きます。連続プレビューは A4 の行幅を表示しますが、
 印刷時の正確な改ページ位置は表示しないため、PDF そのものを確認してください。
 
+この文書ワークフローは Canvas、Windows Desktop、npm CLI、VS Code で利用できます。
+VS Code はレンダラーを内蔵せず、設定または検出された MarkdStage CLI を使うため、
+新しい描画機能を使う場合は拡張機能と CLI の両方を更新してください。
+Canvas だけを更新しても、Desktop や各 CLI は更新されません。
+
 ドキュメントはスライドではありません。PowerPoint 出力、PNG キャプチャ、`markdstage inspect`、
 出力プレビューの切り替え、発表者ビュー、投影用ウィンドウは UI に表示されず、
 CLI などから要求した場合はスライド出力を作らずに `unsupported_for_document`

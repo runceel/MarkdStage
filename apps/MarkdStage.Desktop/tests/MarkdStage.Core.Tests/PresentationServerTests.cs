@@ -61,6 +61,7 @@ public sealed class PresentationServerTests
 
         using (var state = JsonDocument.Parse(await client.GetStringAsync("state")))
         {
+            Assert.Equal("slides", state.RootElement.GetProperty("format").GetString());
             Assert.True(state.RootElement.GetProperty("presenterViewAvailable").GetBoolean());
             Assert.True(state.RootElement.GetProperty("presenterWindowAvailable").GetBoolean());
             Assert.False(state.RootElement.GetProperty("markdownImportAvailable").GetBoolean());
@@ -77,6 +78,35 @@ public sealed class PresentationServerTests
         using var closedResponse = await client.DeleteAsync("present");
         Assert.Equal(HttpStatusCode.OK, closedResponse.StatusCode);
         Assert.Equal(1, closed);
+    }
+
+    [WindowsFact]
+    public async Task DocumentStatePreservesFormatAcrossSlideTransitions()
+    {
+        var session = new PresentationSession();
+        await using var server = new PresentationServer(
+            session, () => false,
+            exportDeck: (_, _, _) => Task.FromResult(
+                JsonSerializer.SerializeToElement(new { ok = true })));
+        await server.StartAsync();
+        using var client = new HttpClient { BaseAddress = server.BaseUri };
+
+        foreach (var format in new[] { "slides", "document", "slides" })
+        {
+            var markdown = format == "document"
+                ? "---\nformat: document\n---\n# Report\n\n---\n\nAfter the rule."
+                : "# Slide";
+            session.ApplySnapshot(new PresentationSnapshot(
+                [markdown], 0, 1, 1, "report.md", Directory.GetCurrentDirectory(),
+                new ThemeState("dark")) { Format = format });
+            using var state = JsonDocument.Parse(await client.GetStringAsync("state"));
+            Assert.Equal(format, state.RootElement.GetProperty("format").GetString());
+            Assert.Equal(markdown, state.RootElement.GetProperty("markdown").GetString());
+            Assert.Equal(1, state.RootElement.GetProperty("total").GetInt32());
+            Assert.True(state.RootElement.GetProperty("pdfExportAvailable").GetBoolean());
+            Assert.Equal(format == "slides",
+                state.RootElement.GetProperty("pptxExportAvailable").GetBoolean());
+        }
     }
 
     [WindowsFact]

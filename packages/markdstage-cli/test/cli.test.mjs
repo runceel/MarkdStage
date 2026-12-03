@@ -131,6 +131,11 @@ test("the preview server refuses to launch an audience window for documents", as
     );
     try {
       const url = await urlReady;
+      const state = await (await fetch(new URL("state", url))).json();
+      assert.equal(state.format, "document");
+      assert.equal(state.total, 1);
+      assert.equal(state.pdfExportAvailable, true);
+      assert.equal(state.pptxExportAvailable, false);
       const response = await fetch(new URL("present", url), {
         method: "POST",
         headers: { origin: new URL(url).origin },

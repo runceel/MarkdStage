@@ -203,6 +203,11 @@ code blocks, tables, images, and diagrams where possible, and keeps headings wit
 the following text. The continuous preview shows the A4 line width but not the
 exact printed page breaks, so review the PDF itself.
 
+This document workflow is available in Canvas, Windows Desktop, the npm CLI,
+and VS Code. VS Code uses its configured or detected MarkdStage CLI, not a
+bundled renderer: update that CLI as well as the extension to use new rendering
+features. Updating Canvas alone does not update Desktop or either CLI.
+
 Documents are not slides. PowerPoint export, PNG capture, `markdstage inspect`,
 the output preview toggle, presenter view, and the audience window are hidden
 in the UI. Requests from the CLI or other callers fail with

@@ -2,8 +2,13 @@
 // pages and previews as one continuous A4-width page. Slides remain 16:9 (see print.spec.mjs).
 
 import { expect, test } from "@playwright/test";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { startHarness } from "../harness/server.mjs";
+import { createDeckSession } from "../../.github/extensions/markdstage/runtime/deck-session.mjs";
+import { startPresentationServer } from "../../.github/extensions/markdstage/hosts/node/presentation-server.mjs";
 import { waitForPrintReady } from "../utils/ready.mjs";
 import { inspectPdf, isSixteenByNinePage } from "../utils/pdf.mjs";
 
@@ -53,6 +58,39 @@ const DOCUMENT = [
 function isA4Portrait({ width, height }, tolerancePt = 2) {
   return Math.abs(width - A4_WIDTH_PT) <= tolerancePt && Math.abs(height - A4_HEIGHT_PT) <= tolerancePt;
 }
+
+test("the Node application host previews documents and exports paginated A4 PDF", async ({ page }) => {
+  const workspace = await mkdtemp(join(tmpdir(), "markdstage-document-host-"));
+  let server;
+  try {
+    const file = join(workspace, "report.md");
+    await writeFile(file, DOCUMENT);
+    const session = await createDeckSession({ file, workspaceRoot: workspace });
+    server = await startPresentationServer(session, { application: true });
+    await page.goto(server.url, { waitUntil: "domcontentloaded" });
+    const deck = page.locator("#stage > .deck.document-page");
+    await expect(deck).toHaveCount(1);
+    await expect(deck.locator("hr")).toHaveCount(1);
+    await expect(page.locator("#navExportPptx")).toBeHidden();
+    await expect(page.locator("#navPresent")).toBeHidden();
+    const size = await deck.evaluate((element) => ({
+      width: element.offsetWidth, height: element.scrollHeight,
+    }));
+    expect(size.width).toBe(794);
+    expect(size.height).toBeGreaterThan(1123);
+    const response = await page.request.post(new URL("export", server.url).href, {
+      headers: { origin: new URL(server.url).origin }, data: {},
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+    const pdf = inspectPdf(await readFile(join(workspace, "report.pdf")));
+    expect(pdf.pageCount).toBeGreaterThan(1);
+    expect(pdf.mediaBoxes.length).toBeGreaterThan(0);
+    expect(pdf.mediaBoxes.every((box) => isA4Portrait(box))).toBe(true);
+  } finally {
+    await server?.close();
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
 
 async function measureTableLayout(deck, index = 0) {
   return deck.locator("table").nth(index).evaluate((table) => {
