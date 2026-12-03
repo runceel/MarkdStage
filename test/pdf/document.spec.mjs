@@ -10,7 +10,7 @@ import { startHarness } from "../harness/server.mjs";
 import { createDeckSession } from "../../.github/extensions/markdstage/runtime/deck-session.mjs";
 import { startPresentationServer } from "../../.github/extensions/markdstage/hosts/node/presentation-server.mjs";
 import { waitForPrintReady } from "../utils/ready.mjs";
-import { inspectPdf, isSixteenByNinePage } from "../utils/pdf.mjs";
+import { inspectPdf, inspectPdfPages, isSixteenByNinePage } from "../utils/pdf.mjs";
 
 const PATH_KEY = Object.keys(process.env).find((key) => key.toLowerCase() === "path") || "PATH";
 const ORIGINAL_PATH = process.env[PATH_KEY];
@@ -70,35 +70,71 @@ function isA4Portrait({ width, height }, tolerancePt = 2) {
   return Math.abs(width - A4_WIDTH_PT) <= tolerancePt && Math.abs(height - A4_HEIGHT_PT) <= tolerancePt;
 }
 
-for (const { name, tokens, background } of [
-  { name: "light", tokens: "--bg:#fff8ed;--fg:#26344a;", background: "rgb(255, 248, 237)" },
-  { name: "dark", tokens: "--bg:#101827;--fg:#f8fbff;", background: "rgb(16, 24, 39)" },
+for (const { name, theme, tokens, background, rgb } of [
+  { name: "built-in light", theme: "light", background: "rgb(255, 255, 255)", rgb: [255, 255, 255] },
+  { name: "built-in dark", theme: "dark", background: "rgb(14, 17, 23)", rgb: [14, 17, 23] },
   {
-    name: "explicit print",
+    name: "custom light", theme: "custom", tokens: "--bg:#fff8ed;--fg:#26344a;",
+    background: "rgb(255, 248, 237)", rgb: [255, 248, 237],
+  },
+  {
+    name: "custom dark", theme: "custom", tokens: "--bg:#101827;--fg:#f8fbff;",
+    background: "rgb(16, 24, 39)", rgb: [16, 24, 39],
+  },
+  {
+    name: "explicit print", theme: "custom",
     tokens: "--bg:#fff8ed;--fg:#26344a;--print-slide-bg:#e8ddff;",
-    background: "rgb(232, 221, 255)",
+    background: "rgb(232, 221, 255)", rgb: [232, 221, 255],
   },
 ]) {
-  test(`custom document theme preserves its ${name} background in preview and print`, async ({ page }) => {
+  test(`document ${name} theme fills every PDF page including margins`, async ({ page }) => {
     const workspace = await mkdtemp(join(tmpdir(), "markdstage-document-theme-"));
     let server;
     try {
       const file = join(workspace, "report.md");
-      await writeFile(file, "---\nformat: document\ntheme: custom\ntheme-file: theme.css\n---\n# Themed document\n\nBody.");
-      await writeFile(join(workspace, "theme.css"), `:root{${tokens}}`);
+      await writeFile(file, [
+        `---\nformat: document\ntheme: ${theme}`,
+        ...(tokens ? ["theme-file: theme.css"] : []),
+        "---", "# Themed document", ...SECTIONS,
+        "```mermaid\nflowchart LR\n  A[Document draft] --> B[Document published]\n```",
+        '```architecture\n{"version":1,"canvas":{"width":800,"height":180},"elements":[{"type":"node","id":"api","x":20,"y":20,"width":200,"height":100,"text":"Document API"}]}\n```',
+        '```adaptive-card\n{"type":"AdaptiveCard","version":"1.5","body":[{"type":"TextBlock","text":"Document card"}]}\n```',
+        "END OF DOCUMENT",
+      ].join("\n\n"));
+      if (tokens) await writeFile(join(workspace, "theme.css"), `:root{${tokens}}`);
       const session = await createDeckSession({ file, workspaceRoot: workspace });
       server = await startPresentationServer(session, { application: true });
       await page.goto(server.url, { waitUntil: "domcontentloaded" });
       await expect(page.locator(".document-page")).toHaveCSS("background-color", background);
+      await expect(page.locator(".mermaid svg")).toHaveCount(1);
+      await expect(page.locator(".architecture-svg")).toHaveCount(1);
+      await expect(page.locator(".adaptive-card-host")).toHaveAttribute("data-adaptive-card-state", "ready");
       await page.emulateMedia({ media: "print" });
       await expect(page.locator("html")).toHaveCSS("background-color", background);
       const response = await page.request.post(new URL("export", server.url).href, {
         headers: { origin: new URL(server.url).origin }, data: {},
       });
       expect(response.ok(), await response.text()).toBe(true);
-      const pdf = inspectPdf(await readFile(join(workspace, "report.pdf")));
-      expect(pdf.mediaBoxes.length).toBeGreaterThan(0);
-      expect(pdf.mediaBoxes.every((box) => isA4Portrait(box))).toBe(true);
+      const pdf = await readFile(join(workspace, "report.pdf"));
+      const pages = await inspectPdfPages(page, pdf);
+      expect(pages.length).toBeGreaterThanOrEqual(3);
+      for (const [index, sheet] of pages.entries()) {
+        expect(isA4Portrait(sheet)).toBe(true);
+        for (const corner of sheet.corners) {
+          expect(corner[3], `page ${index + 1} opaque corner`).toBe(255);
+          corner.slice(0, 3).forEach((value, channel) =>
+            expect(Math.abs(value - rgb[channel]), `page ${index + 1} corner ${corner}`).toBeLessThanOrEqual(2));
+        }
+        expect(sheet.textLeft, `page ${index + 1} left content margin`).toBeGreaterThanOrEqual(44);
+        expect(sheet.textRight, `page ${index + 1} right content margin`).toBeLessThanOrEqual(sheet.width - 44);
+        expect(sheet.textTop, `page ${index + 1} top content margin`).toBeGreaterThanOrEqual(47);
+        expect(sheet.textBottom, `page ${index + 1} bottom content margin`).toBeLessThanOrEqual(sheet.height - 47);
+      }
+      const text = pages.map((sheet) => sheet.text).join("\n");
+      for (const label of ["Section 10", "Document draft", "Document published", "Document API", "Document card"]) {
+        expect(text).toContain(label);
+      }
+      expect(pages.at(-1).text).toContain("END OF DOCUMENT");
     } finally {
       await server?.close();
       await rm(workspace, { recursive: true, force: true });

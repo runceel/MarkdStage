@@ -164,6 +164,11 @@ For diff rendering, use `--syntax-addition`, `--syntax-addition-bg`,
 | `--heading-font` | Slide heading font; defaults to the body font |
 | `--code-font` | Inline and block code font |
 
+A4 document PDFs paint the entire page, including its margins, with
+`--print-slide-bg` (or `--bg` when omitted). Text keeps its existing inset and
+automatic page breaks. This controls the PDF artwork, not a physical printer's
+borderless-printing support.
+
 `--ms-red`, `--ms-green`, `--ms-blue`, and `--ms-yellow` are also available as
 supporting brand colors.
 

@@ -954,8 +954,8 @@ body.document-mode #navList,body.document-mode #navIssues{display:none!important
 .deck.document-page .architecture-svg,
 .deck.document-page .archify-diagram svg{max-width:100%;max-height:230mm;height:auto;}
 @media print{
-  /* The root background fills the whole sheet, including @page margins, so
-     dark themes print as full-bleed pages instead of a box on white paper. */
+  /* The root paints flowing content; the document @page rule also paints
+     the page margins with the same theme background. */
   html:has(body.document-mode){
     background:var(--print-slide-bg,var(--bg));
     -webkit-print-color-adjust:exact;print-color-adjust:exact;

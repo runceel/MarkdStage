@@ -3802,7 +3802,7 @@ async function renderPrintDocument(slides, requestedIndex) {
   if (!pageStyle) {
     pageStyle = document.createElement("style");
     pageStyle.id = "markdstage-document-page";
-    pageStyle.textContent = "@page{size:A4 portrait;margin:18mm 16mm;}";
+    pageStyle.textContent = "@page{size:A4 portrait;margin:18mm 16mm;background:var(--print-slide-bg,var(--bg));}";
     document.head.appendChild(pageStyle);
   }
   const slide = createSlide(slides[0], deckTheme, deckThemeLocked, { documentPage: true });
