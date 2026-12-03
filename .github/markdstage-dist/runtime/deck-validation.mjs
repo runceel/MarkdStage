@@ -2,6 +2,7 @@ import { validateArchitectureInput } from "../architecture-validation.mjs";
 import { parseSlideMarkdown } from "../renderer/fenced-blocks.mjs";
 import { markedLexer } from "../renderer/marked-lexer.mjs";
 import { validateAdaptiveCardSource, cardDiagnostic } from "../renderer/adaptive-card-validation.mjs";
+import { isDocumentDeck } from "../renderer/document-mode.mjs";
 
 export function adaptiveCardValidationReport(slides, { file } = {}) {
   const diagnostics = [], blocks = [];
@@ -14,7 +15,9 @@ export function adaptiveCardValidationReport(slides, { file } = {}) {
         "Card validation reached the deck inspection limit; validate smaller inputs.", "error"));
       break;
     }
-    for (const block of parseSlideMarkdown(slide, markedLexer).cards) {
+    for (const block of parseSlideMarkdown(slide, markedLexer, {
+      document: isDocumentDeck(slides),
+    }).cards) {
       if (blocks.length >= 200 || diagnostics.length >= 200) {
         truncated = true;
         diagnostics.push(cardDiagnostic("card-validation-incomplete", "$",

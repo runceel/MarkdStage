@@ -217,6 +217,7 @@ internal sealed class PresentationServer(
                 version = snapshot.Version,
                 deckVersion = snapshot.DeckVersion,
                 markdown,
+                format = snapshot.Format,
                 index = targetIndex,
                 total = snapshot.Total,
                 revealStep = targetIndex == snapshot.Index
@@ -239,7 +240,7 @@ internal sealed class PresentationServer(
                 presenterViewAvailable = true,
                 pdfExportAvailable = exportDeck is not null &&
                     !string.IsNullOrWhiteSpace(snapshot.SourcePath),
-                pptxExportAvailable = exportDeck is not null &&
+                pptxExportAvailable = exportDeck is not null && !snapshot.IsDocument &&
                     !string.IsNullOrWhiteSpace(snapshot.SourcePath),
                 markdownImportAvailable = false,
                 externalLinkAvailable = openExternal is not null,
@@ -411,6 +412,13 @@ internal sealed class PresentationServer(
                 return Results.Json(new { ok = false, error = "not_available" }, statusCode: 501);
             if (session.GetSnapshot().Total == 0)
                 return Results.Json(new { ok = false, error = "no_deck" }, statusCode: 409);
+            if (session.GetSnapshot().IsDocument)
+                return Results.Json(new
+                {
+                    ok = false,
+                    error = "unsupported_for_document",
+                    message = "Presenting is not available for document-format Markdown (format: document). Export it as PDF instead.",
+                }, statusCode: 409);
             try
             {
                 var alreadyRunning = await openPresenter();
@@ -645,7 +653,7 @@ internal sealed class PresentationServer(
         {
             var statusCode = error.Code switch
             {
-                "no_deck" or "export_in_progress" => StatusCodes.Status409Conflict,
+                "no_deck" or "export_in_progress" or "unsupported_for_document" => StatusCodes.Status409Conflict,
                 _ => StatusCodes.Status500InternalServerError,
             };
             return Results.Json(new

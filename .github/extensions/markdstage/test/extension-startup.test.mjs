@@ -37,6 +37,13 @@ test("the real extension starts on a host without an advisory hook processor", (
     assert.deepEqual(config.canvases.map(canvas => canvas.declaration.id), ["MarkdStage", "architecture-editor"]);
     const presentation = config.canvases[0].declaration;
     assert.match(presentation.description, /markdstage_guide.*architecture-schema.*markdstage_validate/);
+    assert.match(presentation.description, /A4 portrait document when leading front matter has format: document/);
+    assert.match(presentation.description, /inspect_layout, capture_slides, open_presenter, and export_pptx are slides-only/);
+    assert.match(config.tools[0].description, /format: document A4 document/);
+    const declaration = JSON.stringify(presentation);
+    assert.match(declaration, /or keep as one A4 document when leading front matter has format: document/);
+    assert.match(declaration, /paginated A4 portrait pages/);
+    assert.equal(declaration.match(/Slides only: rejects a format: document A4 document with unsupported_for_document/g)?.length, 4);
     const guide = await config.tools[0].handler({ topic: "architecture-schema" });
     assert.match(guide, /Architecture DSL v1 authoring reference/);
     const result = await config.tools[1].handler({ format: "dsl", source: '{"elements":[]}' });

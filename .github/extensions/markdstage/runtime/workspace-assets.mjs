@@ -2,6 +2,7 @@ import { IO_LIMITS, isWorkspacePath, unwrapIOResult } from "./io.mjs";
 import { MarkdStageError } from "./errors.mjs";
 import { parseSlideBackground } from "../renderer/slide-background.mjs";
 import { parseFrontMatter } from "../renderer/theme.mjs";
+import { isDocumentDeck } from "../renderer/document-mode.mjs";
 
 export function parentPath(path) {
   return path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
@@ -62,7 +63,9 @@ export async function resolveBackground(io, sourceName, value) {
   return asset.path;
 }
 
-export async function validateBackgrounds(io, sourceName, slides) {
+export async function validateBackgrounds(io, sourceName, slides, { format } = {}) {
+  const document = format === "document" || (format !== "slides" && isDocumentDeck(slides));
+  if (document) return;
   for (let index = 0; index < slides.length; index += 1) {
     const meta = parseFrontMatter(slides[index]);
     if (!Object.hasOwn(meta, "background-image")) continue;

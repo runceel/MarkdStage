@@ -85,6 +85,7 @@ export async function readGuide(topic = "overview") {
         "Before drafting Architecture DSL, request `architecture-schema` for the generated authoring contract. Before displaying a diagram, call `markdstage_validate` with explicit `format: \"dsl\"` and `source`, or `format: \"slides\"` and one-slide `slides` fragments. Slide fragments are also checked for `adaptive-card` errors, reported under `adaptiveCards`. This read-only preflight needs no open canvas and does not read or change files.",
         "",
         "For details, request `slide-format`, `themes`, `custom-themes`, `theme-schema`, `architecture-dsl`, `architecture-schema`, or `adaptive-cards`.",
+        "For an A4 portrait document instead of slides (leading front matter `format: document`, `---` as a horizontal rule, paginated A4 PDF, slide-only outputs rejected with `unsupported_for_document`), request `slide-format`.",
       ].join("\n");
     case "slide-format":
       return [

@@ -7,6 +7,8 @@
 //
 // Keep this free of runtime npm dependencies because the extension is distributed as a ZIP.
 
+import { isDocumentFormat } from "./renderer/document-mode.mjs";
+
 // Opening fence: three or more ` or ~ characters, as in marked; inspect only one info word.
 const FENCE_OPEN = /^([ \t]{0,3})(`{3,}|~{3,})[ \t]*([^\s`~]*)[ \t]*$/;
 
@@ -25,7 +27,8 @@ const META_COMMENT = /^[ \t]*#/;
 //   front matter is also the first slide's front matter, so it still applies there.
 // - page: Sequence numbers are slide-specific; a deck-wide value has no meaning.
 // - background-image: An explicit image overrides only its own slide's background.
-const NON_INHERITED_KEYS = new Set(["layout", "page", "background-image"]);
+// - format: Selects a file-level mode and cannot be overridden by one slide.
+const NON_INHERITED_KEYS = new Set(["layout", "page", "background-image", "format"]);
 
 // Layouts that do not receive automatic page numbers (cover, section divider, and back cover).
 const UNNUMBERED_LAYOUTS = new Set(["title", "section", "backcover"]);
@@ -175,6 +178,25 @@ export function splitMarkdownDeck(text) {
 }
 
 /**
+ * Return the single fragment of a document (`format: document` in the leading
+ * front matter, ADR 0012), or null when the file is a slide deck.
+ *
+ * A document keeps normal Markdown semantics: the body is passed through
+ * verbatim, so `---` stays a thematic break or setext underline. No page
+ * numbers or other slide-only metadata are added.
+ */
+function buildDocumentFragment(text) {
+  const lines = normalizeText(text).split("\n");
+  let cursor = 0;
+  while (cursor < lines.length && lines[cursor].trim() === "") cursor += 1;
+  const front = readFrontMatterAt(lines, cursor);
+  if (!front || !isDocumentFormat(front.meta.get("format")?.value)) return null;
+  const body = lines.slice(front.end + 1).join("\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+  const meta = formatFrontMatter(front.meta);
+  return body ? `${meta}\n${body}` : meta;
+}
+
+/**
  * Convert a Markdown file to slide fragments the extension can render directly.
  *
  * - Inherit shared deck front matter on each slide; slide-level values take precedence.
@@ -185,6 +207,8 @@ export function splitMarkdownDeck(text) {
  *   covers, although they still participate in sequence numbering.
  */
 export function buildDeckSlides(text) {
+  const document = buildDocumentFragment(text);
+  if (document !== null) return document ? [document] : [];
   const { deckMeta, slides } = splitMarkdownDeck(text);
   if (!slides.length) return [];
 
@@ -198,7 +222,11 @@ export function buildDeckSlides(text) {
       ) continue;
       meta.set(key, entry);
     }
-    for (const [key, entry] of slide.meta) meta.set(key, entry);
+    // `format` selects a file-level mode; slide-local metadata cannot change
+    // the mode of an otherwise ordinary deck.
+    for (const [key, entry] of slide.meta) {
+      if (key !== "format") meta.set(key, entry);
+    }
     return { meta, body: slide.body };
   });
 

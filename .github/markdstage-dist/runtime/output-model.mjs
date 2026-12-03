@@ -1,5 +1,9 @@
 import { getOutputSnapshotSlides } from "../deck-state.mjs";
 import { normalizeTheme } from "../renderer/theme.mjs";
+import {
+  DOCUMENT_PAPER_HEIGHT_IN, DOCUMENT_PAPER_WIDTH_IN, isDocumentDeck,
+  UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage,
+} from "../renderer/document-mode.mjs";
 import { MarkdStageError } from "./errors.mjs";
 import { sanitizeLayoutReport } from "./layout-report.mjs";
 import {
@@ -18,8 +22,10 @@ export function decodeBase64(data) {
 
 export function createOutputSnapshot(inst, requestedTheme) {
   const theme = requestedTheme === undefined ? inst.theme : normalizeTheme(requestedTheme);
+  const slides = getOutputSnapshotSlides(inst);
   return {
-    slides: getOutputSnapshotSlides(inst),
+    slides,
+    format: isDocumentDeck(slides) ? "document" : "slides",
     theme,
     themeLocked: inst.themeLocked,
     customThemeCss: inst.customThemeCss,
@@ -27,9 +33,27 @@ export function createOutputSnapshot(inst, requestedTheme) {
   };
 }
 
+/**
+ * Reject slide-only outputs for documents (ADR 0012) before any output is
+ * produced. `operation` is one of "inspect", "capture", "pptx", or "present".
+ */
+export function assertSlideOutputSupported(slides, operation) {
+  if (isDocumentDeck(slides)) {
+    throw new MarkdStageError(UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage(operation));
+  }
+}
+
+/** Chromium printToPDF fallback paper size; CSS `@page` wins with preferCSSPageSize. */
+export function pdfPaperSize(slides) {
+  return isDocumentDeck(slides)
+    ? { paperWidth: DOCUMENT_PAPER_WIDTH_IN, paperHeight: DOCUMENT_PAPER_HEIGHT_IN }
+    : { paperWidth: 13.3333333333, paperHeight: 7.5 };
+}
+
 export function createOutputJob(snapshot, kind, options = {}) {
   return {
     slides: snapshot.slides,
+    format: snapshot.format,
     theme: snapshot.theme,
     themeLocked: snapshot.themeLocked,
     customThemeCss: snapshot.customThemeCss,

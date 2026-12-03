@@ -45,6 +45,7 @@ file layouts, local UI behaviour — does not belong here.
 | [0009](0009-vscode-host-mediated-architecture-editor-tabs.md) | VS Code mediates Architecture Editor tabs | Accepted | Let the CLI own editor sessions and notify the extension through the versioned loopback event stream; let VS Code project each editor in a separate tab. |
 | [0010](0010-vscode-host-owned-export-opening.md) | VS Code owns opening completed exports | Accepted | Report completed exports as versioned JSON-lines events and let the extension validate them and offer open/reveal through a VS Code notification. |
 | [0011](0011-shared-incremental-reveal-state.md) | Incremental reveals use shared semantic schedules | Accepted | One authored schedule drives shared presentation state and PPTX object/paragraph builds; static modes remain complete. |
+| [0012](0012-a4-document-mode.md) | A4 document mode is an explicit, flow-rendered document kind | Accepted | Opt in with `format: document`; render one continuous A4-width flow, paginate PDF with Chromium print layout, and reject slide-only outputs with `unsupported_for_document`. |
 
 ## Writing a new record
 

@@ -23,12 +23,13 @@ export const SKILL_TARGETS = {
 };
 
 const DESCRIPTION =
-  "Turn Markdown into 16:9 slides with the MarkdStage CLI. Use when the user asks to create, " +
-  "refine, present, preview, validate, inspect, screenshot, or export a Markdown deck " +
+  "Turn Markdown into 16:9 slides or an A4 portrait document with the MarkdStage CLI. Use when the user asks to create, " +
+  "refine, present, preview, validate, inspect, screenshot, or export a Markdown deck, or to write " +
+  "an A4 document, report, or write-up exported as a paginated PDF (front matter `format: document`) " +
   '("present slides.md", "turn this file into slides", "export the deck to PDF or PowerPoint", ' +
-  '"check whether my slides fit", "import an Archify SVG"). Provides a deterministic create-review-deliver workflow, ' +
+  '"check whether my slides fit", "make this report an A4 PDF", "import an Archify SVG"). Provides a deterministic create-review-deliver workflow, ' +
   "Architecture DSL editing, theme validation, 1280x720 clipping diagnostics, " +
-  "targeted PNG capture, and PDF/PowerPoint export.";
+  "targeted PNG capture, PDF/PowerPoint slide export, and A4 document PDF export.";
 
 function frontMatter(fields) {
   const lines = ["---"];
@@ -49,6 +50,12 @@ function canvasNote(target) {
     "canvas: pass `sourcePath: \"slides.md\"` to the `open` input of canvas ID `MarkdStage`",
     "for live, source-backed editing. Use the CLI commands below when the canvas is not",
     "available, or for validation, PNG capture, and PDF export in a terminal or CI job.",
+    "",
+    "`sourcePath` also opens an A4 document: front matter `format: document` keeps the",
+    "file as one continuous A4-width page. For an explicit unsaved document, pass the",
+    "whole Markdown as one string in `slides`. Use `export_pdf` for document output;",
+    "`inspect_layout`, `capture_slides`, `open_presenter`, and `export_pptx` reject",
+    "documents with `unsupported_for_document`.",
   ].join("\n");
 }
 
@@ -74,7 +81,16 @@ On Windows, check \`Get-Command markdstage -All\` if both distributions are inst
 Do not add npm just to use the Store CLI. Desktop's **Install skills…** writes this
 workspace guidance; it does not install the AI tool or the Canvas Extension.
 
-## Recommended authoring workflow
+## Choose the output: slides or document
+
+- **Slides** (default): every file without \`format: document\` is a slide deck, and
+  \`---\` separates 1280x720 slides exactly as before.
+- **A4 document**: only leading front matter \`format: document\` selects document
+  mode. The file stays one document, \`---\` is a normal horizontal rule, and the
+  output is a paginated A4 portrait PDF. Use it for reports, specifications, and
+  write-ups that should be read rather than presented.
+
+## Recommended authoring workflow (slides)
 
 1. Establish the source material, audience, objective, approximate length, theme,
    required diagrams, and output format.
@@ -102,6 +118,26 @@ workspace guidance; it does not install the AI tool or the Canvas Extension.
 9. Deliver from the same source with \`markdstage present slides.md\`,
    \`markdstage export slides.md --output slides.pdf\`, or
    \`markdstage export slides.md --output slides.pptx\`.
+
+## A4 document workflow
+
+1. Read \`markdstage guide slide-format\` (section "A4 document mode").
+2. Write one Markdown file that starts with front matter \`format: document\`.
+   Slide-only settings such as \`layout\`, \`size\`, backgrounds, page footers, the
+   automatic back cover, and incremental reveals do not apply.
+3. Validate with \`markdstage validate report.md --json\`.
+4. Preview with \`markdstage report.md\`. The preview is one continuous A4-width
+   page and does not show where printed pages break.
+5. Deliver with \`markdstage export report.md --output report.pdf\` and review the
+   PDF itself. The browser engine paginates automatically; a block taller than one
+   page can still split.
+
+\`inspect\`, \`capture\`, and \`.pptx\` export are slides-only: for a document they
+fail with \`unsupported_for_document\` (exit code \`2\`) instead of producing slide
+output. Presenter view (\`present\` and the audience window) is also unavailable for
+documents. Word (DOCX) output and other paper sizes are not supported.
+
+## Application notes
 
 The Store/MSIX \`markdstage slides.md\` opens or reuses the native workspace window.
 Use **More controls > Shape editing** for its Architecture Editor and **Save** to
@@ -146,12 +182,12 @@ the complete path rules and import behavior.
 | --- | --- |
 | \`markdstage\` | Open an empty Canvas-equivalent UI and choose Markdown from the workspace. |
 | \`markdstage <file>\` | Open the full UI in live slide view with automatic refresh, editing, presenting, and UI export. |
-| \`markdstage present <file> [--watch]\` | Open presenter view; Store/MSIX also opens the native audience window. Native watching is always on; npm \`--watch\` enables it initially. |
-| \`markdstage preview <file> [--watch]\` | Open slide view in the native app (Store/MSIX) or browser (npm). Native watching is always on; npm \`--watch\` enables it initially. |
-| \`markdstage validate <file> [--json]\` | Check deck structure, Architecture DSL, static Adaptive Card JSON, and themes. |
-| \`markdstage inspect <file> [--json]\` | Report 1280x720 clipping diagnostics for the deck or one slide; use \`--fail-on-issues\` for quality gates. |
-| \`markdstage capture <file> [--pages 2,4]\` | Write 1280x720 PNG files; without \`--pages\` only clipped slides are captured. |
-| \`markdstage export <file> [--output slides.pdf|slides.pptx]\` | Produce a 16:9 PDF or hybrid editable PowerPoint. |
+| \`markdstage present <file> [--watch]\` | Slides only. Open presenter view; Store/MSIX also opens the native audience window. Native watching is always on; npm \`--watch\` enables it initially. |
+| \`markdstage preview <file> [--watch]\` | Open slide view, or the continuous A4 page for a document, in the native app (Store/MSIX) or browser (npm). Native watching is always on; npm \`--watch\` enables it initially. |
+| \`markdstage validate <file> [--json]\` | Check deck or document structure, Architecture DSL, static Adaptive Card JSON, and themes. |
+| \`markdstage inspect <file> [--json]\` | Slides only. Report 1280x720 clipping diagnostics for the deck or one slide; use \`--fail-on-issues\` for quality gates. |
+| \`markdstage capture <file> [--pages 2,4]\` | Slides only. Write 1280x720 PNG files; without \`--pages\` only clipped slides are captured. |
+| \`markdstage export <file> [--output slides.pdf|slides.pptx]\` | Produce a 16:9 PDF or hybrid editable PowerPoint; a \`format: document\` file exports only as paginated A4 PDF. |
 | \`markdstage guide <topic>\` | Print the canonical MarkdStage authoring guide. |
 
 Exit codes: \`0\` success, \`1\` usage error, \`2\` deck or input error, \`3\`
@@ -162,7 +198,7 @@ environment error (including missing Chromium or native activation failure),
 
 Read the reference that matches the task before writing Markdown:
 
-- \`references/slide-format.md\` — slide fragments, front matter, layouts, Archify SVG imports.
+- \`references/slide-format.md\` — slide fragments, front matter, layouts, A4 document mode, Archify SVG imports.
 - \`references/themes.md\` — built-in themes.
 - \`references/custom-themes.md\` — custom theme authoring and \`theme-file\`.
 - \`references/theme-schema.md\` — custom theme properties.

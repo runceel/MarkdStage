@@ -48,6 +48,7 @@ function publish(snapshot) {
     value: {
       slides: snapshot.slides, index: snapshot.index, version: snapshot.version,
       deckVersion: snapshot.deckVersion, sourcePath: snapshot.sourceName,
+      format: snapshot.format,
       workspaceRoot: settings.workspace, titles: snapshot.titles,
       notes: snapshot.slides.map(extractSpeakerNotes),
       theme: {

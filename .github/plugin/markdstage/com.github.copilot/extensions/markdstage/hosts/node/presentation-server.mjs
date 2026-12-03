@@ -30,6 +30,9 @@ import { sanitizeLayoutReport } from "../../runtime/layout-report.mjs";
 import { snapshotSession } from "../../runtime/session-state.mjs";
 import { parseViewMode } from "../../renderer/view-mode.mjs";
 import {
+  isDocumentDeck, UNSUPPORTED_FOR_DOCUMENT, unsupportedForDocumentMessage,
+} from "../../renderer/document-mode.mjs";
+import {
   isPathInside,
   outputPathForSource,
   pdfNameForSource,
@@ -307,6 +310,7 @@ export async function startPresentationServer(
         revealStep: state.revealStep,
         revealTotal: state.revealTotal,
         theme: state.theme,
+        format: state.format,
         themeLocked: state.themeLocked,
         customThemeFile: state.customThemeFile,
         customThemeCss: state.customThemeCss,
@@ -322,7 +326,7 @@ export async function startPresentationServer(
         presenterWindowAvailable: Boolean(presenter),
         presenterViewAvailable: Boolean(presenter),
         pdfExportAvailable: applicationMode && Boolean(session.file),
-        pptxExportAvailable: applicationMode && Boolean(session.file),
+        pptxExportAvailable: applicationMode && Boolean(session.file) && state.format !== "document",
         markdownImportAvailable: applicationMode,
         externalLinkAvailable: true,
         architectureEditAvailable: editingAvailable && Boolean(session.file),
@@ -967,6 +971,14 @@ export async function startPresentationServer(
       }
       if (!session.slides.length) {
         json(res, 409, { ok: false, error: "no_deck" });
+        return;
+      }
+      if (req.method === "POST" && isDocumentDeck(session.slides)) {
+        json(res, 409, {
+          ok: false,
+          error: UNSUPPORTED_FOR_DOCUMENT,
+          message: unsupportedForDocumentMessage("present"),
+        });
         return;
       }
       try {

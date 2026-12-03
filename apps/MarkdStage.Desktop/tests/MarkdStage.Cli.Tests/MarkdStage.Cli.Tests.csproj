@@ -21,12 +21,14 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
     <Using Include="Xunit" />
     <ProjectReference Include="..\..\src\MarkdStage.Core\MarkdStage.Core.csproj" />
+    <ProjectReference Include="..\..\src\MarkdStage.Cli\MarkdStage.Cli.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="..\..\src\MarkdStage.Cli\CliArguments.cs" Link="Cli\CliArguments.cs" />
     <Compile Include="..\..\src\MarkdStage.Cli\ScriptHost.cs" Link="Cli\ScriptHost.cs" />
     <Compile Include="..\..\src\MarkdStage.Cli\StaDispatcher.cs" Link="Cli\StaDispatcher.cs" />
   </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="NativeTestRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\test-results'))" />
+    <AssemblyMetadata Include="NativeCliProjectRoot" Value="$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..\src\MarkdStage.Cli'))" />
     <Content Include="..\..\..\..\.github\extensions\markdstage\renderer\*.mjs">
       <Link>Web\renderer\%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

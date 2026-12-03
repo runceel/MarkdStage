@@ -9,6 +9,9 @@ import { validateBackgrounds } from "./workspace-assets.mjs";
 import { MarkdStageError } from "./errors.mjs";
 import { markedLexer } from "../renderer/marked-lexer.mjs";
 import { parseRevealSchedule } from "../renderer/reveal-schedule.mjs";
+import {
+  assertValidDocumentDeck, DOCUMENT_FORMAT, isDocumentDeck,
+} from "../renderer/document-mode.mjs";
 
 export function clampIndex(value, total) {
   const index = Number(value);
@@ -56,6 +59,7 @@ export async function prepareSessionDeck(session, io, sourceName, options = {}, 
     throw new MarkdStageError("invalid_input", "Deck options must contain string theme and themeFile values.");
   }
   const { markdown, slides } = deck ?? await readMarkdownDeck(sourceName, io);
+  assertValidDocumentDeck(slides);
   await validateBackgrounds(io, sourceName, slides);
   const requestedTheme = Object.hasOwn(options, "theme") ? options.theme : session.requestedTheme;
   const requestedThemeFile = Object.hasOwn(options, "themeFile") ? options.themeFile : session.requestedThemeFile;
@@ -64,8 +68,10 @@ export async function prepareSessionDeck(session, io, sourceName, options = {}, 
     ? await readCustomTheme(io, sourceName, selection.themeFile, { assetUrlPrefix: session.assetUrlPrefix })
     : { file: "", css: "", dir: "", metadata: null, assets: [], warnings: [] };
   const completeSlides = ensureBackCover(slides.slice());
+  // Documents are static flows (ADR 0012); reveal directives do not apply.
+  const document = isDocumentDeck(completeSlides);
   const revealSchedules = completeSlides.map((slide) =>
-    parseRevealSchedule(slide, markedLexer).schedule,
+    document ? [] : parseRevealSchedule(slide, markedLexer).schedule,
   );
   return {
     sourceName, sourceMarkdown: markdown, slides: completeSlides, revealSchedules,
@@ -130,6 +136,7 @@ export function requireDeck(session) {
 }
 
 export function snapshotSession(session, { offset = 0 } = {}) {
+  assertValidDocumentDeck(session.slides);
   const index = clampIndex(session.index + clampOffset(offset), session.slides.length);
   return {
     version: session.version, deckVersion: session.deckVersion,
@@ -140,6 +147,7 @@ export function snapshotSession(session, { offset = 0 } = {}) {
       session.revealSchedules[slideIndex]?.length || 0,
     ),
     index, total: session.slides.length, markdown: session.slides[index] ?? "",
+    format: isDocumentDeck(session.slides) ? DOCUMENT_FORMAT : "slides",
     revealStep: index === session.index ? session.revealStep || 0 : 0,
     revealTotal: session.revealSchedules[index]?.length || 0,
     mode: session.mode, viewMode: session.viewMode, theme: session.theme, themeLocked: session.themeLocked,

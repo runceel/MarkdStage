@@ -375,6 +375,7 @@ internal sealed class NativeRuntimeHost(
                   const value = {
                     slides: snapshot.slides, titles: snapshot.titles,
                     notes: snapshot.notes ?? snapshot.slides.map(extractSpeakerNotes),
+                    format: snapshot.format,
                     index: snapshot.index, version: snapshot.version, deckVersion: snapshot.deckVersion,
                     revealTotals: snapshot.revealTotals,
                     revealStep: snapshot.revealStep, revealTotal: snapshot.revealTotal,

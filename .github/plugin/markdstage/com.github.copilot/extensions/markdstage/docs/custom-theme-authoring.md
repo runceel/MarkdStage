@@ -157,12 +157,17 @@ For diff rendering, use `--syntax-addition`, `--syntax-addition-bg`,
 | `--section-bg` | Section-divider background |
 | `--backcover-bg` | Back-cover background |
 | `--backcover-logo-width` | Back-cover logo width |
-| `--print-slide-bg` | Standard PDF page background |
+| `--print-slide-bg` | Standard PDF page background; A4 documents default to `--bg` when this token is not supplied |
 | `--print-cover-bg` | PDF cover background |
 | `--print-section-bg` | PDF section-divider background |
 | `--ms-font` | Slide body font (every theme, not only Microsoft styles) |
 | `--heading-font` | Slide heading font; defaults to the body font |
 | `--code-font` | Inline and block code font |
+
+A4 document PDFs paint the entire page, including its margins, with
+`--print-slide-bg` (or `--bg` when omitted). Text keeps its existing inset and
+automatic page breaks. This controls the PDF artwork, not a physical printer's
+borderless-printing support.
 
 `--ms-red`, `--ms-green`, `--ms-blue`, and `--ms-yellow` are also available as
 supporting brand colors.

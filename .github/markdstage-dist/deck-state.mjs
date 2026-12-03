@@ -1,3 +1,5 @@
+import { assertValidDocumentDeck, isDocumentDeck } from "./renderer/document-mode.mjs";
+
 const DEFAULT_BACKCOVER = ["---", "layout: backcover", "---", ""].join("\n");
 
 export const OPEN_INPUT_REQUIRES_SLIDES_MESSAGE =
@@ -32,6 +34,9 @@ function readLayout(markdown) {
 
 export function ensureBackCover(slides) {
   if (!slides.length) return slides;
+  assertValidDocumentDeck(slides);
+  // Documents (ADR 0012) are one continuous flow without slide-only back covers.
+  if (isDocumentDeck(slides)) return slides;
   if (readLayout(slides[slides.length - 1]) === "backcover") return slides;
   return [...slides, DEFAULT_BACKCOVER];
 }
@@ -86,6 +91,12 @@ export function classifyOpenInput(input) {
     return {
       kind: "invalid",
       message: "slides must be a non-empty array of strings when provided to open",
+    };
+  }
+  if (slides.length > 1 && isDocumentDeck(slides)) {
+    return {
+      kind: "invalid",
+      message: "A document (format: document) must be passed as a single Markdown string in slides.",
     };
   }
   return { kind: "deck", slides };

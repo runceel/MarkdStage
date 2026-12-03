@@ -302,7 +302,8 @@ public sealed partial class MainPageViewModel : ObservableObject, IAsyncDisposab
             _session.GetSnapshot().RevealStep < _session.GetSnapshot().RevealTotal);
 
     private bool CanTogglePresentation() =>
-        IsDeckLoaded && _server.BaseUri is not null;
+        IsDeckLoaded && _server.BaseUri is not null &&
+        (_presenterWindow.IsRunning || !_session.GetSnapshot().IsDocument);
 
     private Uri BuildPreviewUri(int offset, bool nextBuild = false)
     {
@@ -367,6 +368,7 @@ public sealed partial class MainPageViewModel : ObservableObject, IAsyncDisposab
     {
         IsPresenterRunning = _presenterWindow.IsRunning;
         PresenterButtonText = IsPresenterRunning ? "End presentation" : "Start presentation";
+        TogglePresentationCommand.NotifyCanExecuteChanged();
     }
 
     private void ShowError(string message) =>

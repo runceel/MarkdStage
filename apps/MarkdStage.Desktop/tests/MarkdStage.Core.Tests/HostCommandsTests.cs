@@ -55,6 +55,18 @@ public sealed class HostCommandsTests : IDisposable
     }
 
     [Fact]
+    public void HelpDescribesDocumentModeAndStaleSkillRefresh()
+    {
+        var help = HostCommands.Help(null);
+        Assert.Contains("Front matter format: document selects an A4 portrait document", help);
+        Assert.Contains("export writes paginated A4 PDF only", help);
+        Assert.Contains("fail with unsupported_for_document (exit 2)", help);
+        Assert.Contains("presenter view is unavailable for documents", help);
+        Assert.Contains("skill check exits 5 for stale skills", help);
+        Assert.Contains("untouched unless --force", help);
+    }
+
+    [Fact]
     public async Task SkillUsesCurrentDirectoryByDefault()
     {
         Assert.Equal(0, await HostCommands.RunAsync(

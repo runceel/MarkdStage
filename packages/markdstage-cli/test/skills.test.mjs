@@ -53,6 +53,27 @@ test("all generated skills include the shipping Adaptive Cards contract", async 
   }
 });
 
+test("every skill teaches A4 document mode without changing the slide workflow", async () => {
+  for (const target of Object.keys(SKILL_TARGETS)) {
+    const files = await buildSkillFiles(target);
+    const skill = files.get("SKILL.md");
+    const description = JSON.parse(/^description: (".*")$/m.exec(skill)[1]);
+    assert.match(description, /A4 portrait document/);
+    assert.match(description, /front matter `format: document`/);
+    assert.match(skill, /## Choose the output: slides or document/);
+    assert.match(skill, /## A4 document workflow/);
+    assert.match(skill, /markdstage export report\.md --output report\.pdf/);
+    assert.match(skill, /`---` is a normal horizontal rule/);
+    assert.match(skill, /fail with `unsupported_for_document` \(exit code `2`\)/);
+    assert.match(skill, /Word \(DOCX\) output and other\s+paper sizes are not supported/);
+    assert.ok(skill.indexOf("## Recommended authoring workflow (slides)") < skill.indexOf("## A4 document workflow"));
+    assert.match(files.get("references/slide-format.md"), /A4 document mode/);
+  }
+  const copilot = (await buildSkillFiles("copilot")).get("SKILL.md");
+  assert.match(copilot, /whole Markdown as one string in `slides`/);
+  assert.match(copilot, /`export_pptx` reject\s+documents with `unsupported_for_document`/);
+});
+
 test("only the Copilot skill mentions the canvas adapter", async () => {
   const copilot = (await buildSkillFiles("copilot")).get("SKILL.md");
   const codex = (await buildSkillFiles("codex")).get("SKILL.md");

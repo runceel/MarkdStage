@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { MarkdStageError } from "./errors.mjs";
 import { sanitizeLayoutReport } from "./layout-report.mjs";
 import {
-  MAX_CAPTURE_SLIDES, createOutputSnapshot, createOutputJob,
+  MAX_CAPTURE_SLIDES, assertSlideOutputSupported, createOutputSnapshot, createOutputJob,
   preparePptxPackageModel as preparePortablePptxPackageModel, selectLayoutResults, normalizeCaptureIndexes,
   buildValidatedPptx, pptxFallbackReport, pptxAdaptiveCardReport, adaptiveCardOutputReport,
 } from "./output-model.mjs";
@@ -96,6 +96,7 @@ export async function inspectLayout(inst, requestedIndex, includeFits = false) {
       "No slides are loaded. Load a deck before inspecting layout.",
     );
   }
+  assertSlideOutputSupported(snapshot.slides, "inspect");
   if (
     requestedIndex !== undefined &&
     (!Number.isInteger(requestedIndex) ||
@@ -149,6 +150,7 @@ export async function captureSlides(
       "No slides are loaded. Load a deck before capturing PNGs.",
     );
   }
+  assertSlideOutputSupported(snapshot.slides, "capture");
   const browser = findChromiumBrowser();
   if (!browser) {
     throw new MarkdStageError(
@@ -361,6 +363,7 @@ export async function exportPptx(
           "No slides are loaded. Load a deck before exporting PowerPoint.",
         );
       }
+      assertSlideOutputSupported(snapshot.slides, "pptx");
 
       const browser = findBrowser();
       if (!browser) {

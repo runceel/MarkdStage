@@ -1,4 +1,5 @@
 using MarkdStage.Core;
+using System.Text.Json;
 
 namespace MarkdStage.Core.Tests;
 
@@ -16,6 +17,21 @@ public sealed class PresentationSessionTests
         Assert.Equal(9, snapshot.DeckVersion);
         Assert.Equal(42, snapshot.Version);
         Assert.Same(snapshot, session.GetSnapshot());
+    }
+
+    [Fact]
+    public void DocumentFormatSurvivesHostSnapshotDeserialization()
+    {
+        using var payload = JsonDocument.Parse(
+            """{"slides":["# Report"],"index":0,"version":1,"deckVersion":1,"sourcePath":"document.md","workspaceRoot":"C:\\deck","theme":{"name":"light"},"titles":["Report"],"notes":[""],"revealTotals":[0],"format":"document"}""");
+        var snapshot = payload.RootElement.Deserialize<PresentationSnapshot>(
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+
+        var session = new PresentationSession();
+        session.ApplySnapshot(snapshot);
+
+        Assert.True(session.GetSnapshot().IsDocument);
+        Assert.Equal("document", session.GetSnapshot().Format);
     }
 
     [Fact]

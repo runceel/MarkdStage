@@ -2,6 +2,7 @@ import { splitFrontMatter } from "./slide-title.mjs";
 import { splitSpeakerNotes } from "./speaker-notes.mjs";
 import { extractAlerts } from "./markdown-alerts.mjs";
 import { parseRevealSchedule } from "./reveal-schedule.mjs";
+import { isDocumentMarkdown } from "./document-mode.mjs";
 
 const FENCE_OPEN = /^([ \t]{0,3})(`{3,}|~{3,})[ \t]*([^\s`~]*)[ \t]*$/;
 
@@ -25,10 +26,12 @@ export function findFencedBlocks(markdown, language) {
   return blocks;
 }
 
-export function parseSlideMarkdown(markdown, markedApi) {
+export function parseSlideMarkdown(markdown, markedApi, { document = isDocumentMarkdown(markdown) } = {}) {
   const { meta, body: rawBody } = splitFrontMatter(markdown);
   const directive = rawBody.match(/^\s*<!--\s*slide-size\s*:\s*(auto|compact|normal|large|xlarge)\s*-->\s*/i);
-  const revealSchedule = parseRevealSchedule(rawBody, markedApi);
+  const revealSchedule = document
+    ? { lists: [], listCount: 0, architectures: [], blocks: [], schedule: [] }
+    : parseRevealSchedule(rawBody, markedApi);
   const notes = splitSpeakerNotes(directive ? rawBody.slice(directive[0].length) : rawBody);
   const body = notes.markdown.replace(/\r\n?/g, "\n");
   const tokens = markedApi.lexer(body, { gfm: true, breaks: false });

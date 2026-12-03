@@ -278,6 +278,12 @@ test("architecture validation can target one slide by zero-based index", () => {
   assert.equal(errors[1].code, "unclosed_architecture_fence");
 });
 
+test("overview points A4 document authoring to slide-format", async () => {
+  const guide = await readGuide("overview");
+  assert.match(guide, /A4 portrait document instead of slides \(leading front matter `format: document`/);
+  assert.match(guide, /`unsupported_for_document`\), request `slide-format`/);
+});
+
 test("overview explicitly sequences the authoring contract and unloaded preflight", async () => {
   const guide = await readGuide("overview");
   assert.match(guide, /Before drafting Architecture DSL, request `architecture-schema`/);
