@@ -157,7 +157,7 @@ For diff rendering, use `--syntax-addition`, `--syntax-addition-bg`,
 | `--section-bg` | Section-divider background |
 | `--backcover-bg` | Back-cover background |
 | `--backcover-logo-width` | Back-cover logo width |
-| `--print-slide-bg` | Standard PDF page background |
+| `--print-slide-bg` | Standard PDF page background; A4 documents default to `--bg` when this token is not supplied |
 | `--print-cover-bg` | PDF cover background |
 | `--print-section-bg` | PDF section-divider background |
 | `--ms-font` | Slide body font (every theme, not only Microsoft styles) |

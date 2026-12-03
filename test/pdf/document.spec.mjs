@@ -1,16 +1,27 @@
 // Document mode (ADR 0012): `format: document` prints as automatically paginated A4 portrait
 // pages and previews as one continuous A4-width page. Slides remain 16:9 (see print.spec.mjs).
 
-import { expect, test } from "@playwright/test";
+import { chromium, expect, test } from "@playwright/test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 import { startHarness } from "../harness/server.mjs";
 import { createDeckSession } from "../../.github/extensions/markdstage/runtime/deck-session.mjs";
 import { startPresentationServer } from "../../.github/extensions/markdstage/hosts/node/presentation-server.mjs";
 import { waitForPrintReady } from "../utils/ready.mjs";
 import { inspectPdf, isSixteenByNinePage } from "../utils/pdf.mjs";
+
+const PATH_KEY = Object.keys(process.env).find((key) => key.toLowerCase() === "path") || "PATH";
+const ORIGINAL_PATH = process.env[PATH_KEY];
+test.beforeAll(() => {
+  // Production browser discovery also needs the installed test browser in CI.
+  process.env[PATH_KEY] = [dirname(chromium.executablePath()), ORIGINAL_PATH].filter(Boolean).join(delimiter);
+});
+test.afterAll(() => {
+  if (ORIGINAL_PATH === undefined) delete process.env[PATH_KEY];
+  else process.env[PATH_KEY] = ORIGINAL_PATH;
+});
 
 const A4_WIDTH_PT = (210 / 25.4) * 72;
 const A4_HEIGHT_PT = (297 / 25.4) * 72;
@@ -57,6 +68,42 @@ const DOCUMENT = [
 
 function isA4Portrait({ width, height }, tolerancePt = 2) {
   return Math.abs(width - A4_WIDTH_PT) <= tolerancePt && Math.abs(height - A4_HEIGHT_PT) <= tolerancePt;
+}
+
+for (const { name, tokens, background } of [
+  { name: "light", tokens: "--bg:#fff8ed;--fg:#26344a;", background: "rgb(255, 248, 237)" },
+  { name: "dark", tokens: "--bg:#101827;--fg:#f8fbff;", background: "rgb(16, 24, 39)" },
+  {
+    name: "explicit print",
+    tokens: "--bg:#fff8ed;--fg:#26344a;--print-slide-bg:#e8ddff;",
+    background: "rgb(232, 221, 255)",
+  },
+]) {
+  test(`custom document theme preserves its ${name} background in preview and print`, async ({ page }) => {
+    const workspace = await mkdtemp(join(tmpdir(), "markdstage-document-theme-"));
+    let server;
+    try {
+      const file = join(workspace, "report.md");
+      await writeFile(file, "---\nformat: document\ntheme: custom\ntheme-file: theme.css\n---\n# Themed document\n\nBody.");
+      await writeFile(join(workspace, "theme.css"), `:root{${tokens}}`);
+      const session = await createDeckSession({ file, workspaceRoot: workspace });
+      server = await startPresentationServer(session, { application: true });
+      await page.goto(server.url, { waitUntil: "domcontentloaded" });
+      await expect(page.locator(".document-page")).toHaveCSS("background-color", background);
+      await page.emulateMedia({ media: "print" });
+      await expect(page.locator("html")).toHaveCSS("background-color", background);
+      const response = await page.request.post(new URL("export", server.url).href, {
+        headers: { origin: new URL(server.url).origin }, data: {},
+      });
+      expect(response.ok(), await response.text()).toBe(true);
+      const pdf = inspectPdf(await readFile(join(workspace, "report.pdf")));
+      expect(pdf.mediaBoxes.length).toBeGreaterThan(0);
+      expect(pdf.mediaBoxes.every((box) => isA4Portrait(box))).toBe(true);
+    } finally {
+      await server?.close();
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
 }
 
 test("the Node application host previews documents and exports paginated A4 PDF", async ({ page }) => {
@@ -231,6 +278,49 @@ test("document print mode paginates one continuous flow onto multiple A4 portrai
       expect(isSixteenByNinePage(box)).toBe(false);
     }
   } finally {
+    await harness.close();
+  }
+});
+
+test("narrow document preview preserves Mermaid label bounds while fitting the page", async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 900 });
+  const markdown = [
+    "---\nformat: document\n---\n# Diagram",
+    "```mermaid\nflowchart TD\n  A[Prepare drink] --> B[Notify customer]\n```",
+    '```adaptive-card\n{"type":"AdaptiveCard","version":"1.5","body":[{"type":"TextBlock","text":"Card"}]}\n```',
+  ].join("\n\n");
+  const harness = await startHarness({ slides: [markdown], theme: "light" });
+  let releaseModule;
+  const moduleReady = new Promise((resolve) => { releaseModule = resolve; });
+  await page.route("**/renderer/adaptive-card.mjs", async (route) => {
+    await moduleReady;
+    await route.continue();
+  });
+  try {
+    await page.goto(harness.url, { waitUntil: "domcontentloaded" });
+    await page.locator(".document-page").waitFor();
+    await page.evaluate(() => new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    releaseModule();
+    await expect(page.locator(".mermaid svg")).toHaveCount(1);
+    await expect(page.locator("body")).not.toHaveClass(/mermaid-loading/);
+    for (const width of [600, 1100, 400]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect.poll(() => page.locator(".document-page").evaluate((deck) =>
+        deck.getBoundingClientRect().width <= document.querySelector("#stage").clientWidth)).toBe(true);
+      const labels = await page.locator(".mermaid foreignObject .nodeLabel").evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const box = node.closest("foreignObject").getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const text = range.getBoundingClientRect();
+          return { text: node.textContent, overflow: text.right - box.right };
+        }));
+      expect(labels.length).toBe(2);
+      expect(labels.filter((label) => label.overflow > 1)).toEqual([]);
+    }
+  } finally {
+    releaseModule();
     await harness.close();
   }
 });

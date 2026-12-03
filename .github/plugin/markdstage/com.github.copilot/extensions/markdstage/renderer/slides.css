@@ -893,6 +893,10 @@ body.pptx-slide-artwork-mode .deck:not(.pptx-layout-template)>.theme-cover-logo{
    to the printed @page margins, so lines wrap at the same width on screen and
    on paper. Page breaks are decided by Chromium at print time; the continuous
    preview does not show them. */
+@layer markdstage.base{
+  :root[data-theme="custom"]:has(body.document-mode),
+  .deck.document-page[data-theme="custom"]{--print-slide-bg:var(--bg);}
+}
 body.document-mode #stage,
 body.document-mode.fixed-preview-mode #stage{
   position:fixed;inset:0;height:auto;overflow-x:hidden;overflow-y:auto;

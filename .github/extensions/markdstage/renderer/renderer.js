@@ -545,6 +545,8 @@ function refreshLayout() {
   const target = layoutTarget;
   if (!target || !target.deck.isConnected) return;
   if (target.documentPage) {
+    // Measure diagram labels at the unzoomed A4 width.
+    if (document.body.classList.contains("mermaid-loading")) return;
     fitDocumentPage(target.deck);
     updateFixedPreviewWarning();
     return;
