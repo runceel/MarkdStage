@@ -5,8 +5,15 @@ import { CanvasError, createCanvas } from "@github/copilot-sdk/extension";
 
 import { importedArchitectureBlockIndex } from "./scripts/markdown-blocks.mjs";
 import { startArchitectureEditorServer } from "./hosts/node/architecture-editor-server.mjs";
+import manifest from "./extension.json" with { type: "json" };
 
 const THEMES = new Set(["dark", "light", "microsoft"]);
+const architectureEditorManifest = manifest.canvases.find(
+  (entry) => entry.id === "architecture-editor",
+);
+if (!architectureEditorManifest) {
+  throw new Error('extension.json is missing the "architecture-editor" canvas declaration.');
+}
 
 function keyOf(ctx) {
   return `${ctx.sessionId || "?"}::${ctx.instanceId}`;
@@ -68,70 +75,35 @@ export function createArchitectureEditorManager({
     return inst;
   }
 
-  const canvas = createCanvas({
-    id: "architecture-editor",
-    displayName: "Architecture Editor",
-    description:
-      "A canvas for comprehensive editing of an existing Architecture DSL block in Markdown. Edit nodes, groups, connectors, placement, size, and styles, then explicitly save the changes back to the source Markdown.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        sourcePath: {
-          type: "string",
-          description: "Path to the Markdown file relative to the workspace.",
-        },
-        blockIndex: {
-          type: "integer",
-          minimum: 0,
-          description: "Zero-based index of the Architecture block in the complete Markdown document.",
-        },
-        theme: {
-          type: "string",
-          enum: ["dark", "light", "microsoft"],
-          description: "Editor display theme. Defaults to dark when omitted.",
-        },
-      },
-      required: ["sourcePath", "blockIndex"],
-      additionalProperties: false,
+  const actionHandlers = {
+    save: async (ctx) => {
+      const inst = instances.get(keyOf(ctx));
+      if (!inst) throw new CanvasError("canvas_not_open", "Architecture Editor is not open.");
+      const result = await inst.save();
+      if (!result.ok) throw new CanvasError(result.error, result.message);
+      return result;
     },
-    actions: [
-      {
-        name: "save",
-        description: "Validate the current draft and explicitly save it to the source Markdown if there are no conflicts.",
-        handler: async (ctx) => {
-          const inst = instances.get(keyOf(ctx));
-          if (!inst) throw new CanvasError("canvas_not_open", "Architecture Editor is not open.");
-          const result = await inst.save();
-          if (!result.ok) throw new CanvasError(result.error, result.message);
-          return result;
-        },
-      },
-      {
-        name: "reload",
-        description:
-          "Reload the target block from the source Markdown. Set discard=true to discard unsaved changes.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            discard: {
-              type: "boolean",
-              description: "When true, discard the unsaved draft and reload.",
-            },
-          },
-          additionalProperties: false,
-        },
-        handler: async (ctx) => {
-          const inst = instances.get(keyOf(ctx));
-          if (!inst) throw new CanvasError("canvas_not_open", "Architecture Editor is not open.");
-          try {
-            await inst.reload({}, { discard: ctx.input?.discard === true });
-          } catch (error) {
-            throw asCanvasError(error);
-          }
-          return { ok: true, version: inst.version, dirty: inst.dirty };
-        },
-      },
-    ],
+    reload: async (ctx) => {
+      const inst = instances.get(keyOf(ctx));
+      if (!inst) throw new CanvasError("canvas_not_open", "Architecture Editor is not open.");
+      try {
+        await inst.reload({}, { discard: ctx.input?.discard === true });
+      } catch (error) {
+        throw asCanvasError(error);
+      }
+      return { ok: true, version: inst.version, dirty: inst.dirty };
+    },
+  };
+
+  const canvas = createCanvas({
+    ...architectureEditorManifest,
+    actions: (architectureEditorManifest.actions ?? []).map((action) => {
+      const handler = actionHandlers[action.name];
+      if (!handler) {
+        throw new Error(`Missing Architecture Editor canvas action handler: ${action.name}`);
+      }
+      return { ...action, handler };
+    }),
     open: async (ctx) => {
       const inst = await ensureInstance(ctx);
       return {

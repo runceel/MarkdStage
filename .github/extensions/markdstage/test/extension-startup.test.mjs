@@ -4,6 +4,8 @@ import test from "node:test";
 
 test("the real extension starts on a host without an advisory hook processor", () => {
   const extensionUrl = new URL("../extension.mjs", import.meta.url).href;
+  const manifestUrl = new URL("../extension.json", import.meta.url).href;
+  const validationUrl = new URL("../runtime/preflight-validation.mjs", import.meta.url).href;
   const mockSdk = `
     export class CanvasError extends Error {}
     export const createCanvas = (options) => ({ declaration: options });
@@ -18,6 +20,7 @@ test("the real extension starts on a host without an advisory hook processor", (
   `;
   const script = `
     import assert from "node:assert/strict";
+    import { readFile } from "node:fs/promises";
     import { registerHooks } from "node:module";
     const sdkUrl = ${JSON.stringify(`data:text/javascript,${encodeURIComponent(mockSdk)}`)};
     registerHooks({
@@ -28,11 +31,19 @@ test("the real extension starts on a host without an advisory hook processor", (
       },
     });
     await import(${JSON.stringify(extensionUrl)});
+    const manifest = JSON.parse(await readFile(new URL(${JSON.stringify(manifestUrl)}), "utf8"));
+    const { createMarkdStageValidationTool } = await import(${JSON.stringify(validationUrl)});
+    const stripFunctions = (value) => JSON.parse(JSON.stringify(value, (_k, v) => (typeof v === "function" ? undefined : v)));
+    assert.equal(manifest.schemaVersion, 1);
+    assert.equal(manifest.initialization, "module");
     assert.equal(globalThis.joinedConfigurations.length, 1, "do not retry joins on the same stdio transport");
     const [config] = globalThis.joinedConfigurations;
     for (const field of ["hooks", "onPermissionRequest", "enableFileHooks"]) {
       assert.equal(Object.hasOwn(config, field), false, field + " must not override host defaults");
     }
+    assert.deepEqual(stripFunctions(config.tools), manifest.tools);
+    assert.deepEqual(config.canvases.map((canvas) => stripFunctions(canvas.declaration)), manifest.canvases);
+    assert.deepEqual(stripFunctions(createMarkdStageValidationTool()), manifest.tools.find((tool) => tool.name === "markdstage_validate"));
     assert.deepEqual(config.tools.map(tool => tool.name), ["markdstage_guide", "markdstage_validate"]);
     assert.deepEqual(config.canvases.map(canvas => canvas.declaration.id), ["MarkdStage", "architecture-editor"]);
     const presentation = config.canvases[0].declaration;

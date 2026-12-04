@@ -55,6 +55,17 @@ async function main() {
   if (!(await stat(join(extensionRoot, "extension.mjs"))).isFile()) {
     fail("Missing com.github.copilot/extensions/markdstage/extension.mjs");
   }
+  const extensionManifestPath = join(extensionRoot, "extension.json");
+  if (!(await exists(extensionManifestPath)) || !(await stat(extensionManifestPath)).isFile()) {
+    fail("Missing com.github.copilot/extensions/markdstage/extension.json");
+  }
+  const extensionManifest = JSON.parse(await readFile(extensionManifestPath, "utf8"));
+  if (extensionManifest.schemaVersion !== 1 || extensionManifest.initialization !== "module") {
+    fail("extension.json must declare schemaVersion: 1 and initialization: \"module\"");
+  }
+  if (!Array.isArray(extensionManifest.canvases) || extensionManifest.canvases.length === 0) {
+    fail("extension.json must declare at least one canvas");
+  }
   if (await exists(join(extensionRoot, "test"))) {
     fail("Generated plugin must not contain the extension test directory");
   }

@@ -93,7 +93,6 @@ import {
   pptxNameForSource,
 } from "./runtime/output-paths.mjs";
 import {
-  MAX_CAPTURE_SLIDES,
   captureSlides as runtimeCaptureSlides,
   exportPdf as runtimeExportPdf,
   exportPptx as runtimeExportPptx,
@@ -115,6 +114,7 @@ import {
   sendFile,
 } from "./hosts/node/static-files.mjs";
 import { openExportFile } from "./hosts/node/open-export.mjs";
+import manifest from "./extension.json" with { type: "json" };
 
 const EXT_DIR = dirname(fileURLToPath(import.meta.url));
 const PEN_LISTENER_SCRIPT = join(EXT_DIR, "windows", "pen-button-listener.ps1");
@@ -2246,671 +2246,389 @@ const architectureEditorManager = createArchitectureEditorManager({
   logger: (message, level) => log(message, level),
 });
 
+const manifestTools = new Map(manifest.tools.map((tool) => [tool.name, tool]));
+const manifestCanvases = new Map(manifest.canvases.map((canvas) => [canvas.id, canvas]));
+
+function manifestTool(name) {
+  const tool = manifestTools.get(name);
+  if (!tool) throw new Error(`extension.json is missing tool declaration: ${name}`);
+  return tool;
+}
+
+const markdStageCanvas = manifestCanvases.get("MarkdStage");
+if (!markdStageCanvas) {
+  throw new Error('extension.json is missing canvas declaration: "MarkdStage"');
+}
+
+const markdStageActionHandlers = {
+  load_deck: async (ctx) => {
+    const slides = ctx.input?.slides;
+    if (
+      !Array.isArray(slides) ||
+      slides.length === 0 ||
+      !slides.every((s) => typeof s === "string")
+    ) {
+      throw new CanvasError(
+        "invalid_input",
+        "slides (non-empty array of strings) is required",
+      );
+    }
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before calling load_deck",
+      );
+    }
+    activateInstance(inst);
+    await applyDeck(inst, {
+      slides,
+      index: ctx.input?.index,
+      theme: ctx.input?.theme,
+      themeFile: ctx.input?.themeFile,
+      sourceName: ctx.input?.sourceName,
+    });
+    const validation = architectureValidationReport(slides);
+    const validationFeedback = deckValidationFeedback(slides, { validation });
+    return {
+      ok: true,
+      version: inst.version,
+      index: inst.index,
+      total: inst.slides.length,
+      theme: inst.theme,
+      validation,
+      ...(validationFeedback ? { validationFeedback } : {}),
+    };
+  },
+  goto_slide: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open",
+      );
+    }
+    if (!inst.slides.length) {
+      throw new CanvasError(
+        "no_deck",
+        "no deck loaded; call load_deck first",
+      );
+    }
+    if (typeof ctx.input?.index !== "number") {
+      throw new CanvasError("invalid_input", "index (number) is required");
+    }
+    activateInstance(inst);
+    const changed = await applyNavigation(inst, ctx.input.index);
+    return {
+      ok: true,
+      changed,
+      version: inst.version,
+      index: inst.index,
+      total: inst.slides.length,
+    };
+  },
+  show_slide: async (ctx) => {
+    const markdown = ctx.input?.markdown;
+    if (typeof markdown !== "string") {
+      throw new CanvasError("invalid_input", "markdown (string) is required");
+    }
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before calling show_slide",
+      );
+    }
+    activateInstance(inst);
+    await serializeArchitectureEdit(inst, async () => {
+      const candidateSlides = getExportSlides(inst);
+      if (!candidateSlides.length) candidateSlides.push(markdown);
+      else candidateSlides[clampIndex(inst.index, candidateSlides.length)] = markdown;
+      try {
+        assertValidDocumentDeck(candidateSlides);
+      } catch (error) {
+        throw new CanvasError(error.code || "invalid_document_deck", error.message);
+      }
+      try {
+        await validateSlideBackgroundForDeck(
+          inst.workspaceRoot, inst.sourceName, markdown, candidateSlides,
+        );
+      } catch (error) {
+        throw toCanvasError(error);
+      }
+      const documentDeck = isDocumentDeck(candidateSlides);
+      if (documentDeck) await stopPresenter(inst);
+      inst.markdown = markdown;
+      inst.mode = "adhoc";
+      stopSourceWatcher(inst);
+      inst.sourceWriteback = false;
+      inst.sourceWritebackPath = "";
+      inst.sourceWritebackSnapshot = "";
+      inst.sourceMode = SOURCE_MODE_SNAPSHOT;
+      inst.sourceWatchStatus = "inactive";
+      inst.sourceWatchError = "";
+      inst.version += 1;
+      broadcast(inst);
+      schedulePersist(inst);
+    });
+    return { ok: true, version: inst.version };
+  },
+  get_architecture_errors: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open",
+      );
+    }
+    const slides = getExportSlides(inst);
+    if (!slides.length) {
+      throw new CanvasError(
+        "no_deck",
+        "no slide content is loaded; open or load a deck first",
+      );
+    }
+    const input = ctx.input ?? {};
+    const hasIndex = Object.prototype.hasOwnProperty.call(input, "index");
+    const index = input.index;
+    if (hasIndex && (!Number.isInteger(index) || index < 0)) {
+      throw new CanvasError(
+        "invalid_input",
+        "index must be a non-negative integer",
+      );
+    }
+    if (hasIndex && index >= slides.length) {
+      throw new CanvasError(
+        "slide_out_of_range",
+        `slide index ${index} is outside the loaded range 0-${slides.length - 1}`,
+      );
+    }
+    activateInstance(inst);
+    const validation = architectureValidationReport(
+      slides,
+      hasIndex ? { index } : {},
+    );
+    const errors = architectureValidationErrors(
+      slides,
+      { validation },
+    );
+    return {
+      ok: true,
+      scope: hasIndex ? "slide" : "deck",
+      ...(hasIndex ? { index, page: index + 1 } : {}),
+      total: slides.length,
+      errorCount: errors.length,
+      errors,
+      valid: validation.valid,
+      complete: validation.complete,
+      truncated: validation.truncated,
+      stages: validation.stages,
+      diagnostics: validation.diagnostics,
+      diagnosticCount: validation.diagnosticCount,
+      blocks: validation.blocks,
+      skipped: validation.skipped,
+      limits: validation.limits,
+      budget: validation.budget,
+    };
+  },
+  open_presenter: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before opening the presenter",
+      );
+    }
+    activateInstance(inst);
+    return launchPresenter(inst);
+  },
+  close_presenter: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open",
+      );
+    }
+    const stopped = await stopPresenter(inst);
+    return { ok: true, stopped };
+  },
+  inspect_layout: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before inspecting layout",
+      );
+    }
+    const input = ctx.input ?? {};
+    if (
+      input.index !== undefined &&
+      (!Number.isInteger(input.index) || input.index < 0)
+    ) {
+      throw new CanvasError(
+        "invalid_input",
+        "index must be a non-negative integer when provided",
+      );
+    }
+    if (
+      input.includeFits !== undefined &&
+      typeof input.includeFits !== "boolean"
+    ) {
+      throw new CanvasError("invalid_input", "includeFits must be a boolean");
+    }
+    activateInstance(inst);
+    return inspectLayout(inst, input.index, input.includeFits);
+  },
+  capture_slides: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before capturing PNGs",
+      );
+    }
+    const input = ctx.input ?? {};
+    if (input.indexes !== undefined && !Array.isArray(input.indexes)) {
+      throw new CanvasError("invalid_input", "indexes must be an array");
+    }
+    if (
+      input.outputDirectory !== undefined &&
+      typeof input.outputDirectory !== "string"
+    ) {
+      throw new CanvasError(
+        "invalid_input",
+        "outputDirectory must be a string when provided",
+      );
+    }
+    activateInstance(inst);
+    return captureSlides(
+      inst,
+      input.indexes,
+      input.outputDirectory,
+      input.theme,
+    );
+  },
+  export_pdf: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before exporting PDF",
+      );
+    }
+    activateInstance(inst);
+    return exportPdf(inst, ctx.input?.outputPath, ctx.input?.theme);
+  },
+  export_pptx: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open; open it before exporting PowerPoint",
+      );
+    }
+    activateInstance(inst);
+    return exportPptx(inst, ctx.input?.outputPath, ctx.input?.theme);
+  },
+  edit_architecture: async (ctx) => {
+    const enabled = ctx.input?.enabled;
+    if (typeof enabled !== "boolean") {
+      throw new CanvasError("invalid_input", "enabled (boolean) is required");
+    }
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open",
+      );
+    }
+    activateInstance(inst);
+    const changed = inst.architectureEdit !== enabled;
+    inst.architectureEdit = enabled;
+    // /state polling propagates editing mode to the renderer. Do not
+    // increment version because slide content did not change; this avoids
+    // unnecessary rerenders in other clients.
+    return { ok: true, changed, architectureEdit: inst.architectureEdit };
+  },
+  set_view_mode: async (ctx) => {
+    const mode = parseViewMode(ctx.input?.mode);
+    if (!mode) {
+      throw new CanvasError("invalid_input", "mode must be 'scroll' or 'slide'.");
+    }
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError("canvas_not_open", "MarkdStage canvas is not open");
+    }
+    activateInstance(inst);
+    const changed = setViewMode(inst, mode);
+    return { ok: true, changed, viewMode: inst.viewMode };
+  },
+  reset: async (ctx) => {
+    const inst = instances.get(keyOf(ctx));
+    if (!inst) {
+      throw new CanvasError(
+        "canvas_not_open",
+        "MarkdStage canvas is not open",
+      );
+    }
+    activateInstance(inst);
+    await serializeArchitectureEdit(inst, async () => {
+      await stopPresenter(inst);
+      inst.markdown = "";
+      inst.slides = [];
+      inst.index = 0;
+      inst.revealStep = 0;
+      inst.revealSchedules = [];
+      inst.theme = DEFAULT_THEME;
+      inst.themeLocked = false;
+      inst.customThemeFile = "";
+      inst.customThemeCss = "";
+      inst.customThemeDir = "";
+      inst.customThemeMeta = null;
+      inst.customThemeAssets = new Set();
+      inst.sourceName = "";
+      inst.sourceWriteback = false;
+      inst.sourceWritebackPath = "";
+      inst.sourceWritebackSnapshot = "";
+      stopSourceWatcher(inst);
+      inst.sourceMode = SOURCE_MODE_SNAPSHOT;
+      inst.sourceWatchStatus = "inactive";
+      inst.sourceWatchError = "";
+      inst.mode = "deck";
+      inst.architectureEdit = false;
+      inst.deckVersion += 1;
+      inst.version += 1;
+      broadcast(inst);
+      schedulePersist(inst);
+    });
+    return { ok: true, version: inst.version };
+  },
+};
+
 // Some hosts cannot register SDK session hooks. Advisory guide hints belong in
 // tool/canvas metadata, not in a hook dependency that can prevent startup.
 const session = await joinSession({
   tools: [
     {
-      name: "markdstage_guide",
-      description:
-        "Call before creating slides or a format: document A4 document with the MarkdStage canvas; the slide-format topic covers both. Request architecture-schema BEFORE drafting Architecture DSL, then use markdstage_validate on explicit source or slides BEFORE display. Returns the slide-fragment and A4 document format, front matter, themes, custom themes, and the generated Architecture authoring contract.",
-      parameters: {
-        type: "object",
-        properties: {
-          topic: {
-            type: "string",
-            enum: [
-              "overview",
-              "slide-format",
-              "themes",
-              "custom-themes",
-              "custom-ehemes",
-              "theme-schema",
-              "architecture-dsl",
-              "architecture-schema",
-              "adaptive-cards",
-            ],
-            description: "Topic to retrieve. Defaults to overview.",
-          },
-        },
-        additionalProperties: false,
-      },
+      ...manifestTool("markdstage_guide"),
       handler: async ({ topic } = {}) => readGuide(topic ?? "overview"),
     },
-    createMarkdStageValidationTool(),
+    {
+      ...createMarkdStageValidationTool(),
+      ...manifestTool("markdstage_validate"),
+    },
   ],
   canvases: [
     createCanvas({
-      id: "MarkdStage",
-      displayName: "MarkdStage",
-      description:
-        "Markdown, ready for the stage. A MarkdStage canvas that displays themed Markdown slides, or an A4 portrait document when leading front matter has format: document. Read markdstage_guide before authoring; for Architecture DSL, request architecture-schema and use markdstage_validate before display. Prefer sourcePath/index/theme to open a workspace Markdown file with automatic refresh and detailed Architecture designer support. Use slides only when the user explicitly asks for an unsaved/in-memory display. Omit input only to refocus an existing instance. sourceName is metadata for unsaved snapshots and never reads Markdown by itself. Use More controls for output preview, editing, presentation, import, refresh, and export; inspect_layout provides compact clipping diagnostics, capture_slides creates selected 1280x720 PNGs, open_presenter opens an external presentation window, export_pdf produces final PDF output (paginated A4 for documents), and export_pptx produces hybrid editable PowerPoint output. inspect_layout, capture_slides, open_presenter, and export_pptx are slides-only and reject documents with unsupported_for_document. Navigate within the canvas with ◀ ▶, arrow keys, the slide list, or a Surface Pen on supported Windows systems.",
-      inputSchema: {
-        type: "object",
-        description:
-          "Omit input or pass an empty object only to refocus the current instance. By default pass sourcePath to open a workspace Markdown file with automatic refresh. Pass slides only for an explicit unsaved in-memory snapshot.",
-        properties: {
-          sourcePath: {
-            type: "string",
-            description:
-              "Workspace-relative Markdown file to read, split into slides (or keep as one A4 document when leading front matter has format: document), associate with the source, and open with automatic refresh enabled by default. Use this unless the user explicitly asks not to save or read from a file.",
-          },
-          slides: {
-            type: "array",
-            items: { type: "string" },
-            minItems: 1,
-            description:
-              "Array of Markdown fragments, one per slide; a format: document A4 document must be one string. Use only when the user explicitly asks for an unsaved/in-memory display. Passing it to open registers the deck and immediately displays the first slide without a placeholder. Each item may start with deck/kicker/page/total/title/layout/theme front matter. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit. Order items by display sequence.",
-          },
-          index: {
-            type: "integer",
-            minimum: 0,
-            description: "Zero-based index of the first slide to display. Defaults to 0.",
-          },
-          theme: {
-            type: "string",
-            enum: ["dark", "light", "microsoft", "custom"],
-            description:
-              "Color theme for the complete deck: dark / light / microsoft / custom. When omitted, use front matter, then dark if unspecified. An explicit value overrides front matter.",
-          },
-          themeFile: {
-            type: "string",
-            description:
-              "Theme file defining only CSS custom properties. Resolve the same relative path first beside the source Markdown, then from the workspace root. A theme.json in the same directory is loaded automatically.",
-          },
-          sourceName: {
-            type: "string",
-            description:
-              "Workspace-relative source path used only with slides as metadata for adjacent assets/, Markdown-relative theme-file resolution, PDF naming, and capture directories. It never reads or watches the named Markdown file by itself; pass sourcePath to read a Markdown file.",
-          },
-          viewMode: {
-            type: "string",
-            enum: ["scroll", "slide"],
-            description:
-              "Preview layout. scroll (default) stacks every slide in one vertically scrolling column; slide shows one slide at a time. The user can switch at any time from More controls. Presenter windows and PDF/PNG/PPTX output are always paged.",
-          },
-          sourceMode: {
-            type: "string",
-            enum: ["live", "snapshot"],
-            description:
-              "File-backed source mode for sourcePath. Defaults to live, which watches the Markdown file and refreshes automatically. Use snapshot only when automatic refresh is explicitly not wanted.",
-          },
-        },
-        additionalProperties: false,
-      },
-      actions: [
-        {
-          name: "load_deck",
-          description:
-            "Register or replace the complete in-memory presentation snapshot for an explicit unsaved display. Prefer open input.sourcePath for normal file-backed live authoring. Pass one Markdown fragment per slide in slides to retain and display the deck. Resolve theme/themeFile in the order explicit value > front matter > dark. A custom theme also loads an optional theme.json beside its CSS file. sourceName is metadata and never loads or watches Markdown by itself.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              slides: {
-                type: "array",
-                items: { type: "string" },
-                minItems: 1,
-                description:
-                  "Array of Markdown fragments, one per slide; a format: document A4 document must be one string. Each item may start with deck/kicker/page/total/title/layout/theme/theme-file front matter. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit. Order items by display sequence.",
-              },
-              index: {
-                type: "number",
-                description: "Zero-based index of the first slide to display. Defaults to 0.",
-              },
-              theme: {
-                type: "string",
-                enum: ["dark", "light", "microsoft", "custom"],
-                description:
-                  "Color theme for the complete deck: dark / light / microsoft / custom. When omitted, use front matter, then dark if unspecified. An explicit value overrides front matter.",
-              },
-              themeFile: {
-                type: "string",
-                description:
-                  "Theme file defining only CSS custom properties. Resolve the same relative path first beside the source Markdown, then from the workspace root. A theme.json in the same directory is loaded automatically.",
-              },
-              sourceName: {
-                type: "string",
-                description:
-                  "Workspace-relative source path used only as metadata for adjacent assets/, Markdown-relative theme-file resolution, PDF naming, and capture directories. It never reads or watches the named Markdown file by itself; use open input.sourcePath to read a Markdown file.",
-              },
-            },
-            required: ["slides"],
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const slides = ctx.input?.slides;
-            if (
-              !Array.isArray(slides) ||
-              slides.length === 0 ||
-              !slides.every((s) => typeof s === "string")
-            ) {
-              throw new CanvasError(
-                "invalid_input",
-                "slides (non-empty array of strings) is required",
-              );
-            }
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before calling load_deck",
-              );
-            }
-            activateInstance(inst);
-            await applyDeck(inst, {
-              slides,
-              index: ctx.input?.index,
-              theme: ctx.input?.theme,
-              themeFile: ctx.input?.themeFile,
-              sourceName: ctx.input?.sourceName,
-            });
-            const validation = architectureValidationReport(slides);
-            const validationFeedback = deckValidationFeedback(slides, { validation });
-            return {
-              ok: true,
-              version: inst.version,
-              index: inst.index,
-              total: inst.slides.length,
-              theme: inst.theme,
-              validation,
-              ...(validationFeedback ? { validationFeedback } : {}),
-            };
-          },
-        },
-        {
-          name: "goto_slide",
-          description:
-            "Switch the displayed slide in a deck registered by load_deck using a zero-based index. Normal navigation occurs within the canvas, so use this only to jump to a specific page from chat. Out-of-range values are clamped to the first or last slide. The returned changed value indicates whether the display actually changed.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              index: {
-                type: "number",
-                description: "Zero-based index of the slide to display.",
-              },
-            },
-            required: ["index"],
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open",
-              );
-            }
-            if (!inst.slides.length) {
-              throw new CanvasError(
-                "no_deck",
-                "no deck loaded; call load_deck first",
-              );
-            }
-            if (typeof ctx.input?.index !== "number") {
-              throw new CanvasError("invalid_input", "index (number) is required");
-            }
-            activateInstance(inst);
-            const changed = await applyNavigation(inst, ctx.input.index);
-            return {
-              ok: true,
-              changed,
-              version: inst.version,
-              index: inst.index,
-              total: inst.slides.length,
-            };
-          },
-        },
-        {
-          name: "show_slide",
-          description:
-            "Update only the current slide. Pass a small one-slide Markdown fragment (optional front matter plus body) to update the canvas immediately. Use for a one-off display without a registered deck or a temporary replacement. The temporary replacement is included in layout inspection, PNG capture, architecture validation, presenter, and PDF output until deck navigation or replacement resumes the registered deck.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              markdown: {
-                type: "string",
-                description:
-                  "Markdown for one slide. It may start with deck/kicker/page/total/title/layout/theme front matter enclosed by `---`; an omitted theme inherits the current deck theme. layout accepts title / section / backcover / center. When omitted, headings and body content align to the top; center vertically centers the heading and body as a unit.",
-              },
-            },
-            required: ["markdown"],
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const markdown = ctx.input?.markdown;
-            if (typeof markdown !== "string") {
-              throw new CanvasError("invalid_input", "markdown (string) is required");
-            }
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before calling show_slide",
-              );
-            }
-            activateInstance(inst);
-            await serializeArchitectureEdit(inst, async () => {
-              const candidateSlides = getExportSlides(inst);
-              if (!candidateSlides.length) candidateSlides.push(markdown);
-              else candidateSlides[clampIndex(inst.index, candidateSlides.length)] = markdown;
-              try {
-                assertValidDocumentDeck(candidateSlides);
-              } catch (error) {
-                throw new CanvasError(error.code || "invalid_document_deck", error.message);
-              }
-              try {
-                await validateSlideBackgroundForDeck(
-                  inst.workspaceRoot, inst.sourceName, markdown, candidateSlides,
-                );
-              } catch (error) {
-                throw toCanvasError(error);
-              }
-              const documentDeck = isDocumentDeck(candidateSlides);
-              if (documentDeck) await stopPresenter(inst);
-              inst.markdown = markdown;
-              inst.mode = "adhoc";
-              stopSourceWatcher(inst);
-              inst.sourceWriteback = false;
-              inst.sourceWritebackPath = "";
-              inst.sourceWritebackSnapshot = "";
-              inst.sourceMode = SOURCE_MODE_SNAPSHOT;
-              inst.sourceWatchStatus = "inactive";
-              inst.sourceWatchError = "";
-              inst.version += 1;
-              broadcast(inst);
-              schedulePersist(inst);
-            });
-            return { ok: true, version: inst.version };
-          },
-        },
-        {
-          name: "get_architecture_errors",
-          description:
-            "Get legacy Architecture errors plus bounded canonical diagnostics and stage completeness for the content currently targeted for display. Omit index to validate the complete deck, or provide a zero-based index to validate only that slide. Includes temporary replacements made by show_slide. For unloaded content use the standalone markdstage_validate tool instead.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              index: {
-                type: "integer",
-                minimum: 0,
-                description:
-                  "Zero-based index of the slide to validate. Omit to validate the complete deck.",
-              },
-            },
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open",
-              );
-            }
-            const slides = getExportSlides(inst);
-            if (!slides.length) {
-              throw new CanvasError(
-                "no_deck",
-                "no slide content is loaded; open or load a deck first",
-              );
-            }
-            const input = ctx.input ?? {};
-            const hasIndex = Object.prototype.hasOwnProperty.call(input, "index");
-            const index = input.index;
-            if (hasIndex && (!Number.isInteger(index) || index < 0)) {
-              throw new CanvasError(
-                "invalid_input",
-                "index must be a non-negative integer",
-              );
-            }
-            if (hasIndex && index >= slides.length) {
-              throw new CanvasError(
-                "slide_out_of_range",
-                `slide index ${index} is outside the loaded range 0-${slides.length - 1}`,
-              );
-            }
-            activateInstance(inst);
-            const validation = architectureValidationReport(
-              slides,
-              hasIndex ? { index } : {},
-            );
-            const errors = architectureValidationErrors(
-              slides,
-              { validation },
-            );
-            return {
-              ok: true,
-              scope: hasIndex ? "slide" : "deck",
-              ...(hasIndex ? { index, page: index + 1 } : {}),
-              total: slides.length,
-              errorCount: errors.length,
-              errors,
-              valid: validation.valid,
-              complete: validation.complete,
-              truncated: validation.truncated,
-              stages: validation.stages,
-              diagnostics: validation.diagnostics,
-              diagnosticCount: validation.diagnosticCount,
-              blocks: validation.blocks,
-              skipped: validation.skipped,
-              limits: validation.limits,
-              budget: validation.budget,
-            };
-          },
-        },
-        {
-          name: "open_presenter",
-          description:
-            "Open the displayed deck in a synchronized, movable, resizable 1280x720 external presentation window. Slides only: rejects a format: document A4 document with unsupported_for_document. Launch Microsoft Edge, Google Chrome, or Chromium in app mode with a dedicated profile, sharing the canvas page position, keyboard controls, and Surface Pen controls. Enter full screen with standard browser or OS controls (F11 on Windows). If already running, do not open another window. A Surface Pen does not launch it.",
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before opening the presenter",
-              );
-            }
-            activateInstance(inst);
-            return launchPresenter(inst);
-          },
-        },
-        {
-          name: "close_presenter",
-          description:
-            "Close the external presentation window opened by open_presenter and delete its dedicated browser profile.",
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open",
-              );
-            }
-            const stopped = await stopPresenter(inst);
-            return { ok: true, stopped };
-          },
-        },
-        {
-          name: "inspect_layout",
-          description:
-            "Inspect the registered in-memory output snapshot with the same fixed 1280x720 layout used for PDF output, including any temporary show_slide replacement. Slides only: rejects a format: document A4 document with unsupported_for_document. This never reads or validates the source file named by sourceName. Prefer one whole-deck inspection; targeted inspections must be serialized because PDF, layout, and PNG jobs are exclusive. By default, return clipped pages and pages with Architecture element bounds, effective font sizes, fitting flags, diagram scale, and degraded connector routing reported separately from clipping; pass index for one zero-based page or includeFits=true to include all pages that fit.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              index: {
-                type: "integer",
-                minimum: 0,
-                description:
-                  "Zero-based registered snapshot index to inspect. Omit to inspect the complete in-memory PDF snapshot, including the automatic back cover.",
-              },
-              includeFits: {
-                type: "boolean",
-                description:
-                  "Include slides that fit as well as problematic slides. Defaults to false to keep the response small.",
-              },
-            },
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before inspecting layout",
-              );
-            }
-            const input = ctx.input ?? {};
-            if (
-              input.index !== undefined &&
-              (!Number.isInteger(input.index) || input.index < 0)
-            ) {
-              throw new CanvasError(
-                "invalid_input",
-                "index must be a non-negative integer when provided",
-              );
-            }
-            if (
-              input.includeFits !== undefined &&
-              typeof input.includeFits !== "boolean"
-            ) {
-              throw new CanvasError("invalid_input", "includeFits must be a boolean");
-            }
-            activateInstance(inst);
-            return inspectLayout(inst, input.index, input.includeFits);
-          },
-        },
-        {
-          name: "capture_slides",
-          description:
-            "Render selected slides as PDF-equivalent 1280x720 PNG files. Slides only: rejects a format: document A4 document with unsupported_for_document. Pass zero-based indexes to capture specific pages. Omit indexes to run inspect_layout first and capture only pages that would be clipped. Returns workspace file paths and compact layout diagnostics, never inline image bytes.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              indexes: {
-                type: "array",
-                items: { type: "integer", minimum: 0 },
-                minItems: 1,
-                maxItems: MAX_CAPTURE_SLIDES,
-                description:
-                  "Zero-based slide indexes to capture. Omit to capture only pages reported as clipped by PDF layout inspection.",
-              },
-              outputDirectory: {
-                type: "string",
-                description:
-                  "Output directory relative to the workspace. Defaults to <source-name>-previews or markdstage-previews.",
-              },
-              theme: {
-                type: "string",
-                enum: ["dark", "light", "microsoft", "custom"],
-                description:
-                  "Theme applied to PNG output. Defaults to the displayed deck theme and does not change the canvas.",
-              },
-            },
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before capturing PNGs",
-              );
-            }
-            const input = ctx.input ?? {};
-            if (input.indexes !== undefined && !Array.isArray(input.indexes)) {
-              throw new CanvasError("invalid_input", "indexes must be an array");
-            }
-            if (
-              input.outputDirectory !== undefined &&
-              typeof input.outputDirectory !== "string"
-            ) {
-              throw new CanvasError(
-                "invalid_input",
-                "outputDirectory must be a string when provided",
-              );
-            }
-            activateInstance(inst);
-            return captureSlides(
-              inst,
-              input.indexes,
-              input.outputDirectory,
-              input.theme,
-            );
-          },
-        },
-        {
-          name: "export_pdf",
-          description:
-            "AI action that exports the displayed deck to a 16:9 PDF with one slide per page, or a format: document A4 document to paginated A4 portrait pages. Output keeps the current backgrounds, images, syntax highlighting, and Mermaid content. If show_slide temporarily replaced the current page, include that replacement in the PDF. Adds no UI.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              outputPath: {
-                type: "string",
-                description:
-                  "PDF path relative to the workspace. Defaults to markdstage.pdf. Paths outside the workspace and non-.pdf paths are rejected.",
-              },
-              theme: {
-                type: "string",
-                enum: ["dark", "light", "microsoft", "custom"],
-                description:
-                  "Theme applied to the PDF. Defaults to the displayed deck theme. Specifying it does not change the canvas theme.",
-              },
-            },
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before exporting PDF",
-              );
-            }
-            activateInstance(inst);
-            return exportPdf(inst, ctx.input?.outputPath, ctx.input?.theme);
-          },
-        },
-        {
-          name: "export_pptx",
-          description:
-            "Export the displayed deck to a hybrid editable 16:9 PowerPoint presentation. Slides only: rejects a format: document A4 document with unsupported_for_document. Supported text, lists, links, tables, images, Mermaid diagrams, and Architecture DSL objects remain editable, and speaker-note Markdown is included as readable plain text in the PowerPoint notes pane. Mermaid diagrams export as editable shapes, text, and connectors with unsupported SVG details preserved as per-element fallback pictures. Decorative styling and unsupported content are preserved as cropped, positioned fallback pictures and reported as fallbacks. Temporary show_slide content and the automatic back cover are included.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              outputPath: {
-                type: "string",
-                description:
-                  "PowerPoint path relative to the workspace. Defaults to markdstage.pptx. Paths outside the workspace and non-.pptx paths are rejected.",
-              },
-              theme: {
-                type: "string",
-                enum: ["dark", "light", "microsoft", "custom"],
-                description:
-                  "Theme applied to the PowerPoint export. Defaults to the displayed deck theme and does not change the canvas.",
-              },
-            },
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open; open it before exporting PowerPoint",
-              );
-            }
-            activateInstance(inst);
-            return exportPptx(inst, ctx.input?.outputPath, ctx.input?.theme);
-          },
-        },
-        {
-          name: "edit_architecture",
-          description:
-            "Toggle Architecture diagram editing mode. When enabled, diagrams can be moved in the canvas by dragging or using arrow keys. Decks imported through the canvas 📂 control also write changes back to the source Markdown ```architecture block; other decks save to canvas deck state. The editing UI does not appear in presenter view or PDF output. Always restore enabled=false before presenting.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              enabled: {
-                type: "boolean",
-                description: "Set true to enable editing mode or false to return to normal view.",
-              },
-            },
-            required: ["enabled"],
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const enabled = ctx.input?.enabled;
-            if (typeof enabled !== "boolean") {
-              throw new CanvasError("invalid_input", "enabled (boolean) is required");
-            }
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open",
-              );
-            }
-            activateInstance(inst);
-            const changed = inst.architectureEdit !== enabled;
-            inst.architectureEdit = enabled;
-            // /state polling propagates editing mode to the renderer. Do not
-            // increment version because slide content did not change; this avoids
-            // unnecessary rerenders in other clients.
-            return { ok: true, changed, architectureEdit: inst.architectureEdit };
-          },
-        },
-        {
-          name: "set_view_mode",
-          description:
-            "Switch the preview layout of the open canvas: scroll stacks every slide in one vertically scrolling column, slide shows one slide at a time. The user can also switch from More controls.",
-          inputSchema: {
-            type: "object",
-            properties: {
-              mode: { type: "string", enum: ["scroll", "slide"], description: "Preview layout." },
-            },
-            required: ["mode"],
-            additionalProperties: false,
-          },
-          handler: async (ctx) => {
-            const mode = parseViewMode(ctx.input?.mode);
-            if (!mode) {
-              throw new CanvasError("invalid_input", "mode must be 'scroll' or 'slide'.");
-            }
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError("canvas_not_open", "MarkdStage canvas is not open");
-            }
-            activateInstance(inst);
-            const changed = setViewMode(inst, mode);
-            return { ok: true, changed, viewMode: inst.viewMode };
-          },
-        },
-        {
-          name: "reset",
-          description: "Clear the slides and return to the waiting placeholder.",
-          handler: async (ctx) => {
-            const inst = instances.get(keyOf(ctx));
-            if (!inst) {
-              throw new CanvasError(
-                "canvas_not_open",
-                "MarkdStage canvas is not open",
-              );
-            }
-            activateInstance(inst);
-            await serializeArchitectureEdit(inst, async () => {
-              await stopPresenter(inst);
-              inst.markdown = "";
-              inst.slides = [];
-              inst.index = 0;
-              inst.revealStep = 0;
-              inst.revealSchedules = [];
-              inst.theme = DEFAULT_THEME;
-              inst.themeLocked = false;
-              inst.customThemeFile = "";
-              inst.customThemeCss = "";
-              inst.customThemeDir = "";
-              inst.customThemeMeta = null;
-              inst.customThemeAssets = new Set();
-              inst.sourceName = "";
-              inst.sourceWriteback = false;
-              inst.sourceWritebackPath = "";
-              inst.sourceWritebackSnapshot = "";
-              stopSourceWatcher(inst);
-              inst.sourceMode = SOURCE_MODE_SNAPSHOT;
-              inst.sourceWatchStatus = "inactive";
-              inst.sourceWatchError = "";
-              inst.mode = "deck";
-              inst.architectureEdit = false;
-              inst.deckVersion += 1;
-              inst.version += 1;
-              broadcast(inst);
-              schedulePersist(inst);
-            });
-            return { ok: true, version: inst.version };
-          },
-        },
-      ],
+      ...markdStageCanvas,
+      actions: (markdStageCanvas.actions ?? []).map((action) => {
+        const handler = markdStageActionHandlers[action.name];
+        if (!handler) {
+          throw new Error(`Missing MarkdStage canvas action handler: ${action.name}`);
+        }
+        return { ...action, handler };
+      }),
       open: async (ctx) => {
         const input = ctx.input;
         const openInput = classifyOpenInput(input);
