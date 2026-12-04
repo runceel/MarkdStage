@@ -142,6 +142,7 @@ try {
   await generate(target);
   const required = [
     "copilot-extension.json",
+    "extension.json",
     "extension.mjs",
     "README.md",
     "THIRD-PARTY-NOTICES.md",

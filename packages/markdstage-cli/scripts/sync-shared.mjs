@@ -17,6 +17,7 @@ const TARGET = join(PACKAGE_ROOT, "shared");
 // Canvas-only sources (they import the Copilot SDK) and test-only material.
 const SKIP = new Set([
   "extension.mjs",
+  "extension.json",
   "architecture-canvas.mjs",
   "copilot-extension.json",
   "test",

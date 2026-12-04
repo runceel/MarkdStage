@@ -20,10 +20,12 @@ test("Surface Pen listener emits navigation only", async () => {
 
 test("Surface Pen messages cannot open or close the presenter", async () => {
   const source = await readFile(join(extensionRoot, "extension.mjs"), "utf8");
+  const manifest = JSON.parse(await readFile(join(extensionRoot, "extension.json"), "utf8"));
+  const presentation = manifest.canvases.find((canvas) => canvas.id === "MarkdStage");
 
   assert.match(source, /message\.type === "navigate"/);
   assert.doesNotMatch(source, /queuePenPresenterToggle/);
   assert.doesNotMatch(source, /message\.action === "toggle-presenter"/);
-  assert.match(source, /name: "open_presenter"/);
-  assert.match(source, /name: "close_presenter"/);
+  assert.ok(presentation.actions.some((action) => action.name === "open_presenter"));
+  assert.ok(presentation.actions.some((action) => action.name === "close_presenter"));
 });

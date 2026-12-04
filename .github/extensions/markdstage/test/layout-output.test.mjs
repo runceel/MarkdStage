@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { sanitizeLayoutReport } from "../runtime/layout-report.mjs";
-import { selectLayoutResults } from "../runtime/output.mjs";
+import { MAX_CAPTURE_SLIDES, selectLayoutResults } from "../runtime/output.mjs";
 import { formatInspectReport } from "../../../../packages/markdstage-cli/src/commands/inspect.mjs";
 import { withDeckServer } from "../../../../packages/markdstage-cli/src/deck.mjs";
 
@@ -12,20 +12,23 @@ const extensionRoot = fileURLToPath(new URL("..", import.meta.url));
 
 test("canvas exposes layout, PNG, PDF, and editable PowerPoint output", async () => {
   const source = await readFile(join(extensionRoot, "extension.mjs"), "utf8");
+  const manifest = JSON.parse(await readFile(join(extensionRoot, "extension.json"), "utf8"));
+  const presentation = manifest.canvases.find((canvas) => canvas.id === "MarkdStage");
+  const action = (name) => presentation.actions.find((entry) => entry.name === name);
   // The headless browser flags live in the runtime shared with the CLI.
   const browser = await readFile(join(extensionRoot, "hosts", "node", "browser.mjs"), "utf8");
   const html = await readFile(join(extensionRoot, "renderer", "index.html"), "utf8");
 
-  assert.match(source, /name: "inspect_layout"/);
-  assert.match(source, /name: "capture_slides"/);
-  assert.match(source, /name: "export_pdf"/);
-  assert.match(source, /name: "export_pptx"/);
+  assert.ok(action("inspect_layout"));
+  assert.ok(action("capture_slides"));
+  assert.ok(action("export_pdf"));
+  assert.ok(action("export_pptx"));
   assert.match(source, /^    if \(pathname === "\/export-pptx"\)/m);
   assert.match(source, /mermaidImageFallback: body\.mermaidImageFallback === true/);
   assert.match(source, /runtimeExportPptx\(inst, requestedPath, requestedTheme, undefined, options\)/);
   assert.match(source, /mermaidImageFallback: snapshot\.mermaidImageFallback === true/);
-  assert.match(source, /maxItems: MAX_CAPTURE_SLIDES/);
-  assert.match(source, /never inline image bytes/);
+  assert.equal(action("capture_slides").inputSchema.properties.indexes.maxItems, MAX_CAPTURE_SLIDES);
+  assert.match(action("capture_slides").description, /never inline image bytes/);
   assert.match(browser, /--window-size=1280,720/);
   assert.match(browser, /--force-device-scale-factor=1/);
   assert.match(browser, /--remote-debugging-port=0/);
@@ -33,10 +36,10 @@ test("canvas exposes layout, PNG, PDF, and editable PowerPoint output", async ()
   assert.match(browser, /Page\.printToPDF/);
   assert.match(browser, /await openCdpOutputPage\(browser, pageUrl, profileDir, job\)/);
   assert.doesNotMatch(browser, /--print-to-pdf=/);
-  assert.match(source, /By default pass sourcePath to open a workspace Markdown file/);
-  assert.match(source, /sourceName is metadata for unsaved snapshots/);
-  assert.match(source, /registered in-memory output snapshot/);
-  assert.match(source, /targeted inspections must be serialized/);
+  assert.match(presentation.inputSchema.description, /By default pass sourcePath to open a workspace Markdown file/);
+  assert.match(presentation.description, /sourceName is metadata for unsaved snapshots/);
+  assert.match(action("inspect_layout").description, /registered in-memory output snapshot/);
+  assert.match(action("inspect_layout").description, /targeted inspections must be serialized/);
   assert.match(browser, /runPptxOutputBrowser/);
   assert.match(browser, /window\.__presentationPptxModel/);
   assert.match(browser, /const slideFallbackImages = \[\]/);
