@@ -17,6 +17,16 @@ function sourceError(code, message) {
 function sourcePathKey(path) {
   const resolved = resolve(path);
   if (process.platform !== "win32") return resolved;
+  const components = resolved
+    .replace(/^\\\\\?\\UNC\\/i, "")
+    .replace(/^\\\\\?\\/i, "")
+    .replace(/^[a-z]:\\/i, "")
+    .split("\\")
+    .filter(Boolean);
+  if (components.some((part) =>
+    /[. ]$|[<>:"|?*\x00-\x1f]/.test(part) ||
+    /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)
+  )) return resolved;
   // Normalize Windows aliases without folding potentially case-sensitive path segments.
   return toNamespacedPath(resolved).replace(/^\\\\\?\\[a-z]:/, (prefix) => prefix.toUpperCase());
 }
