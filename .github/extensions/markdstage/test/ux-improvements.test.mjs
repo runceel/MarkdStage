@@ -12,6 +12,6 @@ test("export notifications expose a direct file-opening link", async () => {
     /postMessage\(\{ type: "shell:open-file", path \}\)/,
   );
   assert.match(html, /id="exportNotificationPath"[^>]*tabindex="0"/);
-  assert.match(renderer, /link\.textContent = path;/);
+  assert.match(renderer, /link\.textContent = displayPath;/);
   assert.match(renderer, /location\.prepend\("Saved to: "\)/);
 });

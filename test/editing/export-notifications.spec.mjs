@@ -275,6 +275,25 @@ test("host-opened exports show the location as text instead of a link", async ({
   expect(harness.index).toBe(0);
 });
 
+for (const [kind, path, display] of [
+  ["drive", "\\\\?\\C:\\Users\\Example\\saved.pdf", "C:\\Users\\Example\\saved.pdf"],
+  ["UNC", "\\\\?\\UNC\\server\\share\\saved.pdf", "\\\\server\\share\\saved.pdf"],
+]) {
+  test(`Windows extended ${kind} paths display normally but send the original path to the host`, async ({ page, harness }) => {
+    let openedPath;
+    await page.route("**/open-export", async (route) => {
+      openedPath = route.request().postDataJSON().path;
+      await route.fulfill({ json: { ok: true } });
+    });
+    await succeed(page, FORMATS[0], path);
+    await expect(page.locator("#exportNotificationPath")).toHaveText(`Saved to: ${display}`);
+    await expect(page.locator("#exportStatus")).toContainText(display);
+    await page.locator("#exportNotificationLink").click();
+    await expect.poll(() => openedPath).toBe(path);
+    expect(harness.index).toBe(0);
+  });
+}
+
 test("long paths remain selectable, bounded, and literal on narrow screens", async ({ page, harness }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   const path = `D:\\${"long-folder\\".repeat(40)}<b>slides</b>.pdf`;

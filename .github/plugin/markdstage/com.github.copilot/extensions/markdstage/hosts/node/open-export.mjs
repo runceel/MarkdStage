@@ -1,26 +1,30 @@
 import { realpath, stat } from "node:fs/promises";
 import { spawn } from "node:child_process";
-import { extname, resolve } from "node:path";
+import { extname, relative, resolve } from "node:path";
 import { isPathInside } from "../../runtime/output-paths.mjs";
 
 const EXPORT_EXTENSIONS = new Set([".pdf", ".pptx"]);
 
-export async function openExportFile(workspaceRoot, requestedPath) {
+export async function openExportFile(workspaceRoot, requestedPath, spawnProcess = spawn) {
   if (typeof requestedPath !== "string" || !requestedPath.trim()) {
     const error = new Error("An export path is required.");
     error.code = "invalid_export_path";
     throw error;
   }
 
+  const requestedRoot = resolve(workspaceRoot);
   let root;
   try {
-    root = await realpath(resolve(workspaceRoot));
+    root = await realpath(requestedRoot);
   } catch (_) {
     const error = new Error("The workspace could not be resolved.");
     error.code = "workspace_not_found";
     throw error;
   }
-  const candidate = resolve(root, requestedPath);
+  const requestedCandidate = resolve(requestedRoot, requestedPath);
+  const candidate = isPathInside(requestedRoot, requestedCandidate)
+    ? resolve(root, relative(requestedRoot, requestedCandidate))
+    : resolve(root, requestedPath);
   if (!isPathInside(root, candidate) || !EXPORT_EXTENSIONS.has(extname(candidate).toLowerCase())) {
     const error = new Error("The export path is invalid.");
     error.code = "invalid_export_path";
@@ -48,7 +52,7 @@ export async function openExportFile(workspaceRoot, requestedPath) {
     : process.platform === "darwin"
       ? ["open", [file]]
       : ["xdg-open", [file]];
-  const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+  const child = spawnProcess(command, args, { detached: true, stdio: "ignore", windowsHide: true });
   await new Promise((resolvePromise, rejectPromise) => {
     child.once("spawn", resolvePromise);
     child.once("error", (cause) => {
