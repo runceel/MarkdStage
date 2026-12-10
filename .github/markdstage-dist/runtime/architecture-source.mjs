@@ -1,5 +1,5 @@
 import { readFile, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep, toNamespacedPath } from "node:path";
 
 import { isMarkdownPath, MARKDOWN_MAX_BYTES } from "../scripts/markdown-files.mjs";
 import { serializeMarkdownSave } from "../scripts/markdown-save-coordinator.mjs";
@@ -12,6 +12,13 @@ function sourceError(code, message) {
   const error = new Error(message);
   error.code = code;
   return error;
+}
+
+function sourcePathKey(path) {
+  const resolved = resolve(path);
+  if (process.platform !== "win32") return resolved;
+  // Normalize Windows aliases without folding potentially case-sensitive path segments.
+  return toNamespacedPath(resolved).replace(/^\\\\\?\\[a-z]:/, (prefix) => prefix.toUpperCase());
 }
 
 export async function resolveArchitectureSourceTarget(workspaceRoot, sourcePath) {
@@ -44,7 +51,7 @@ export async function resolveArchitectureSourceTarget(workspaceRoot, sourcePath)
   }
   if (
     !isPathInside(canonicalRoot, canonicalSource) ||
-    resolve(canonicalSource) !== resolve(candidate)
+    sourcePathKey(canonicalSource) !== sourcePathKey(candidate)
   ) {
     throw sourceError(
       "invalid_source_path",
@@ -100,7 +107,7 @@ export function saveArchitectureSource({
         message: "The source Markdown target changed outside the editor. Reload before saving.",
       };
     }
-    if (sourceFile && resolve(target.path) !== resolve(sourceFile)) {
+    if (sourceFile && sourcePathKey(target.path) !== sourcePathKey(sourceFile)) {
       return {
         ok: false,
         error: "source_changed",
@@ -130,7 +137,7 @@ export function saveArchitectureSource({
         revalidate: async () => {
           try {
             const verified = await resolveArchitectureSourceTarget(workspaceRoot, sourcePath);
-            if (resolve(verified.path) === resolve(target.path)) return;
+            if (sourcePathKey(verified.path) === sourcePathKey(target.path)) return;
           } catch (_) {
             // Target replacement and removal are both write conflicts.
           }
