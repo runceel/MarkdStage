@@ -40,6 +40,10 @@ async function generate(target) {
   if (!(await stat(entryPoint)).isFile()) {
     throw new Error(`Missing Canvas entry point: ${relative(target, entryPoint)}`);
   }
+  const extensionManifest = join(target, extensionRelative, "extension.json");
+  if (!(await stat(extensionManifest)).isFile()) {
+    throw new Error(`Missing Canvas extension manifest: ${relative(target, extensionManifest)}`);
+  }
   if ((await stat(join(target, previewRelative))).size === 0) {
     throw new Error(`Preview image is empty: ${previewRelative}`);
   }
