@@ -4798,17 +4798,18 @@ function showExportNotification(state, message, path = "", { openable = true } =
   }
   notification.dataset.state = state;
   document.getElementById("exportNotificationMessage").textContent = message;
-  link.textContent = path;
+  const displayPath = path.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\([a-z]:\\)/i, "$1");
+  link.textContent = displayPath;
   link.dataset.path = path;
   // When the wrapping host offers to open the file, show the location as text.
-  location.replaceChildren(openable ? link : path);
+  location.replaceChildren(openable ? link : displayPath);
   if (path) {
     location.prepend("Saved to: ");
   }
   location.hidden = !path;
   document.getElementById("exportNotificationClose").hidden = state === "pending";
   notification.hidden = false;
-  const announcement = path ? `${message} Saved to: ${path}` : message;
+  const announcement = path ? `${message} Saved to: ${displayPath}` : message;
   document.getElementById("exportStatus").textContent = state === "error" ? "" : announcement;
   document.getElementById("exportErrorStatus").textContent = state === "error" ? announcement : "";
   exportNotificationRemaining = state === "success" ? 8000 : 0;
