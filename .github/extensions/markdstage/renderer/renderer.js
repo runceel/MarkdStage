@@ -3887,6 +3887,7 @@ async function renderCaptureSlide(
   themeMetadata = null,
   themeLocked = false,
 ) {
+  window.__captureDiagnostic = "setup";
   deckTheme = normalizeTheme(theme);
   deckThemeLocked = Boolean(themeLocked);
   customThemeMeta = themeMetadata && typeof themeMetadata === "object" ? themeMetadata : null;
@@ -3900,16 +3901,24 @@ async function renderCaptureSlide(
   document.title = slide.title;
   document.documentElement.setAttribute("data-theme", slide.theme);
 
+  window.__captureDiagnostic = "fonts";
   if (document.fonts?.ready) await document.fonts.ready;
+  window.__captureDiagnostic = "first-layout";
   await afterLayout();
 
   const token = ++renderToken;
+  window.__captureDiagnostic = "deferred-diagrams";
   await renderDeferredDiagrams(slide.bodyEl, slide.deck, token, false);
+  window.__captureDiagnostic = "images";
   await waitForImages(stage);
+  window.__captureDiagnostic = "second-layout";
   await afterLayout();
+  window.__captureDiagnostic = "auto-size";
   autoSizeSlides([slide]);
+  window.__captureDiagnostic = "third-layout";
   await afterLayout();
 
+  window.__captureDiagnostic = "collect-layout";
   const diagnostic = collectSlideLayout(slide, index);
   const layout = {
     width: OUTPUT_WIDTH,
@@ -3928,10 +3937,12 @@ async function initCapture(params) {
   const token = params.get("token") || "";
   if (!token) throw new Error("Missing PNG capture token.");
   try {
+    window.__captureDiagnostic = "fetch-export-data";
     const response = await fetch(`./export-data?token=${encodeURIComponent(token)}`, {
       cache: "no-store",
     });
     if (!response.ok) throw new Error(`Could not load PNG capture data (${response.status}).`);
+    window.__captureDiagnostic = "parse-export-data";
     const data = await response.json();
     if (
       !Array.isArray(data.slides) ||
@@ -3948,6 +3959,7 @@ async function initCapture(params) {
     if (!Number.isInteger(index) || index < 0 || index >= data.slides.length) {
       throw new Error(`PNG capture index is outside the loaded range 0-${data.slides.length - 1}.`);
     }
+    window.__captureDiagnostic = "render-slide";
     const layout = await renderCaptureSlide(
       data.slides[index],
       index,
@@ -3957,7 +3969,9 @@ async function initCapture(params) {
       data.customThemeMeta,
       data.themeLocked,
     );
+    window.__captureDiagnostic = "report-status";
     await reportOutputStatus(token, "ready", "", layout);
+    window.__captureDiagnostic = "complete";
   } catch (error) {
     const message = error?.message || "PNG capture rendering failed.";
     console.error(message);
