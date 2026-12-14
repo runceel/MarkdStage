@@ -205,10 +205,28 @@ jobs:
           trap 'kill "$monitor" 2>/dev/null || true' EXIT
           npm run test:pptx
           result=$?
+          if [ "$result" -eq 0 ]; then
+            npx playwright test \
+              test/pptx/adaptive-card-compatibility.spec.mjs \
+              test/pptx/architecture-fonts.spec.mjs \
+              test/pptx/adaptive-card-decorations.spec.mjs \
+              --project=pptx --workers=1 --repeat-each=6 \
+              --grep 'official-sample corpus preserves content, exact diagnostics and actual PPTX modes: light|microsoft authored and themed architecture fonts survive real PPTX export|pinned TextRun decoration paint survives native collection and actual PPTX \(microsoft\)'
+            result=$?
+          fi
           kill "$monitor" 2>/dev/null || true
           wait "$monitor" 2>/dev/null || true
           trap - EXIT
           exit "$result"
+
+      - name: Save diagnostic process snapshots
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: pptx-process-diagnostics
+          path: ${{ runner.temp }}/pptx-processes.log
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Save reports on failure
         if: failure()
@@ -218,7 +236,6 @@ jobs:
           path: |
             playwright-report/
             test-results/
-            ${{ runner.temp }}/pptx-processes.log
           retention-days: 7
           if-no-files-found: ignore
 
