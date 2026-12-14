@@ -12,16 +12,6 @@ import { execFileSync, spawn } from "node:child_process";
 
 export const PDF_RENDER_TIMEOUT_MS = 60_000;
 
-function diagnosticWait(label, operation) {
-  if (process.env.MARKDSTAGE_CI_DIAGNOSTICS !== "1") return operation();
-  const started = Date.now();
-  const timer = setTimeout(() => {
-    console.error(`[output-diagnostic] pid=${process.pid} waiting ${label} elapsed=${Date.now() - started}ms`);
-  }, 3_000);
-  timer.unref();
-  return Promise.resolve().then(operation).finally(() => clearTimeout(timer));
-}
-
 export function findExecutableOnPath(names) {
   const locator = process.platform === "win32" ? "where.exe" : "which";
   for (const name of names) {
@@ -323,11 +313,10 @@ export async function connectCdp(webSocketUrl) {
   return {
     send(method, params = {}) {
       const id = nextId++;
-      const detail = method === "Runtime.evaluate" ? ` ${String(params.expression).slice(0, 100)}` : "";
-      return diagnosticWait(`CDP ${method}${detail}`, () => new Promise((resolvePromise, rejectPromise) => {
+      return new Promise((resolvePromise, rejectPromise) => {
         pending.set(id, { resolve: resolvePromise, reject: rejectPromise });
         socket.send(JSON.stringify({ id, method, params }));
-      }));
+      });
     },
     close() {
       try {
@@ -387,11 +376,6 @@ function launchCdpOutputBrowser(browser, profileDir) {
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  if (process.env.MARKDSTAGE_CI_DIAGNOSTICS === "1") {
-    console.error(`[output-diagnostic] pid=${process.pid} spawned browser=${child.pid}`);
-    child.once("exit", (code, signal) =>
-      console.error(`[output-diagnostic] pid=${process.pid} browser=${child.pid} exited code=${code} signal=${signal}`));
-  }
   const appendDiagnostics = (chunk) => {
     diagnostics.value = `${diagnostics.value}${chunk.toString()}`.slice(-12_000);
   };
@@ -405,9 +389,9 @@ async function openCdpOutputPage(browser, pageUrl, profileDir, job) {
   const { child, diagnostics } = launchCdpOutputBrowser(browser, profileDir);
   let cdp = null;
   try {
-    const port = await diagnosticWait("DevTools port", () => waitForDevToolsPort(profileDir, child, diagnostics));
-    const target = await diagnosticWait("DevTools page target", () => findPageTarget(port));
-    cdp = await diagnosticWait("CDP connect", () => connectCdp(target.webSocketDebuggerUrl));
+    const port = await waitForDevToolsPort(profileDir, child, diagnostics);
+    const target = await findPageTarget(port);
+    cdp = await connectCdp(target.webSocketDebuggerUrl);
     await cdp.send("Page.enable");
     await cdp.send("Emulation.setDeviceMetricsOverride", {
       width: 1280,
@@ -419,7 +403,7 @@ async function openCdpOutputPage(browser, pageUrl, profileDir, job) {
     if (navigation.errorText) {
       throw new Error(`Chromium could not open the renderer: ${navigation.errorText}`);
     }
-    await diagnosticWait("renderer ready", () => waitForOutputJob(job, child, diagnostics));
+    await waitForOutputJob(job, child, diagnostics);
     return { cdp, child };
   } catch (error) {
     cdp?.close();
@@ -430,7 +414,7 @@ async function openCdpOutputPage(browser, pageUrl, profileDir, job) {
 
 async function closeCdpOutputPage(cdp, child) {
   cdp?.close();
-  if (isProcessRunning(child)) await diagnosticWait(`browser cleanup pid=${child.pid}`, () => terminateProcessTree(child));
+  if (isProcessRunning(child)) await terminateProcessTree(child);
 }
 
 export async function runCdpOutputBrowser(browser, pageUrl, profileDir, job, capturePng) {
