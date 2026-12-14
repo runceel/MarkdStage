@@ -189,7 +189,26 @@ jobs:
         run: npm run test:pdf
 
       - name: PowerPoint regression
-        run: npm run test:pptx
+        shell: bash
+        env:
+          MARKDSTAGE_CI_DIAGNOSTICS: "1"
+        run: |
+          set +e
+          (
+            while true; do
+              date -u '+process snapshot %FT%TZ'
+              ps -eo pid,ppid,pgid,stat,comm | awk 'NR == 1 || /chrome|chromium|node/'
+              sleep 15
+            done
+          ) > "$RUNNER_TEMP/pptx-processes.log" &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          npm run test:pptx
+          result=$?
+          kill "$monitor" 2>/dev/null || true
+          wait "$monitor" 2>/dev/null || true
+          trap - EXIT
+          exit "$result"
 
       - name: Save reports on failure
         if: failure()
@@ -199,6 +218,7 @@ jobs:
           path: |
             playwright-report/
             test-results/
+            ${{ runner.temp }}/pptx-processes.log
           retention-days: 7
           if-no-files-found: ignore
 

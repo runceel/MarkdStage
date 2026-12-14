@@ -53,6 +53,16 @@ function logFor(inst, message, level = "info") {
   }
 }
 
+function diagnosticWait(label, operation) {
+  if (process.env.MARKDSTAGE_CI_DIAGNOSTICS !== "1") return operation();
+  const started = Date.now();
+  const timer = setTimeout(() => {
+    console.error(`[output-diagnostic] pid=${process.pid} waiting ${label} elapsed=${Date.now() - started}ms`);
+  }, 3_000);
+  timer.unref();
+  return Promise.resolve().then(operation).finally(() => clearTimeout(timer));
+}
+
 function pageUrlFor(inst, params) {
   const url = new URL(inst.url);
   for (const [key, value] of Object.entries(params)) {
@@ -383,24 +393,24 @@ export async function exportPptx(
       inst.exportJobs.set(token, job);
 
       const pageUrl = pageUrlFor(inst, { pptx: 1, token });
-      const { model, layoutArtworks, slideFallbackImages } = await runBrowser(
+      const { model, layoutArtworks, slideFallbackImages } = await diagnosticWait("PowerPoint browser", () => runBrowser(
         browser,
         pageUrl,
         profileDir,
         job,
         snapshot.slides.length,
-      );
-      const packageModel = await prepareModel(
+      ));
+      const packageModel = await diagnosticWait("PowerPoint package model", () => prepareModel(
         inst,
         model,
         layoutArtworks,
         slideFallbackImages,
-      );
+      ));
       const buffer = buildValidatedPptx(model, packageModel, snapshot.slides.length,
         model.slides[0]?.title || outputBase, dependencies);
 
-      await writeFile(temporaryOutputPath, buffer);
-      await rename(temporaryOutputPath, outputPath);
+      await diagnosticWait("PowerPoint write", () => writeFile(temporaryOutputPath, buffer));
+      await diagnosticWait("PowerPoint rename", () => rename(temporaryOutputPath, outputPath));
       temporaryOutputPath = "";
       const fallbacks = pptxFallbackReport(model);
       logFor(
@@ -433,7 +443,8 @@ export async function exportPptx(
       }
       inst.exporting = false;
       if (profileDir) {
-        await rm(profileDir, { recursive: true, force: true }).catch(() => {});
+        await diagnosticWait("PowerPoint profile cleanup", () =>
+          rm(profileDir, { recursive: true, force: true })).catch(() => {});
     }
   }
 }
