@@ -546,18 +546,38 @@ jobs:
           integrity=${metadata[0]}
           registry_tarball=${metadata[1]}
           attestations_url=${metadata[2]}
+          download_when_available() {
+            local label=$1 url=$2 destination=$3 status
+            for attempt in {1..60}; do
+              if ! status=$(curl -sSL -o "$destination" -w '%{http_code}' "$url"); then
+                echo "Failed to fetch npm $label."
+                return 1
+              fi
+              if [ "$status" = 200 ]; then
+                return 0
+              fi
+              if [ "$status" != 404 ]; then
+                echo "Failed to fetch npm $label: HTTP $status."
+                return 1
+              fi
+              echo "Waiting for npm $label propagation ($attempt/60)..."
+              if [ "$attempt" -lt 60 ]; then sleep 10; fi
+            done
+            echo "npm $label was not available after 60 attempts."
+            return 1
+          }
           local_integrity="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
           if [ "$local_integrity" != "$integrity" ]; then
             echo "The packaged npm tarball does not match the published registry integrity."
             exit 1
           fi
-          curl -fsSL "$registry_tarball" -o "$RUNNER_TEMP/markdstage-published.tgz"
+          download_when_available tarball "$registry_tarball" "$RUNNER_TEMP/markdstage-published.tgz"
           published_integrity="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/markdstage-published.tgz" | base64 -w0)"
           if [ "$published_integrity" != "$integrity" ]; then
             echo "The downloaded npm tarball does not match registry integrity."
             exit 1
           fi
-          curl -fsSL "$attestations_url" -o "$RUNNER_TEMP/markdstage-attestations.json"
+          download_when_available attestations "$attestations_url" "$RUNNER_TEMP/markdstage-attestations.json"
           node - "$RUNNER_TEMP/markdstage-attestations.json" "$integrity" \
             "$PRODUCT_SHA" "$RELEASE_TAG" "$GITHUB_REPOSITORY" <<'NODE'
           const fs = require("node:fs");
