@@ -426,38 +426,11 @@ jobs:
       - name: Build native CLI
         run: dotnet build apps\MarkdStage.Desktop\src\MarkdStage.Cli\MarkdStage.Cli.csproj -c Release -r win-${{ matrix.architecture }} -p:Platform=${{ matrix.platform }}
 
-      - name: Record ARM64 browser environment
-        if: matrix.architecture == 'arm64'
-        shell: pwsh
-        run: |
-          foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
-            if (-not $base) { continue }
-            foreach ($relative in @('Microsoft\Edge\Application\msedge.exe', 'Google\Chrome\Application\chrome.exe')) {
-              $path = Join-Path $base $relative
-              if (Test-Path $path) { Get-Item $path | Select-Object FullName, @{Name='Version';Expression={$_.VersionInfo.FileVersion}} | Format-List }
-            }
-          }
-          Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|msedgewebview2|MarkdStageCli)\.exe$' } | Select-Object ProcessId,ParentProcessId,Name | Format-Table
-
       - name: Native inspect, capture, PDF, and PowerPoint smoke tests
         shell: pwsh
         run: |
           $env:MARKDSTAGE_NATIVE_CLI = (Resolve-Path "apps\MarkdStage.Desktop\src\MarkdStage.Cli\bin\${{ matrix.platform }}\Release\net10.0-windows10.0.26100.0\win-${{ matrix.architecture }}\MarkdStageCli.exe").Path
           node --test apps\MarkdStage.Desktop\tests\native-cli.test.mjs
-
-      - name: Diagnose ARM64 capture readiness
-        if: matrix.architecture == 'arm64'
-        shell: pwsh
-        run: |
-          $env:MARKDSTAGE_NATIVE_CLI = (Resolve-Path "apps\MarkdStage.Desktop\src\MarkdStage.Cli\bin\ARM64\Release\net10.0-windows10.0.26100.0\win-arm64\MarkdStageCli.exe").Path
-          for ($i = 1; $i -le 3; $i++) {
-            Write-Output "ARM64 diagnostic sequence $i"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|msedgewebview2|MarkdStageCli)\.exe$' } | Select-Object ProcessId,ParentProcessId,Name | Format-Table
-            node --test --test-name-pattern 'actual native CLI preserves official corpus|native PNG and PowerPoint output render a static Adaptive Card' apps\MarkdStage.Desktop\tests\native-cli.test.mjs
-            $result = $LASTEXITCODE
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(msedge|msedgewebview2|MarkdStageCli)\.exe$' } | Select-Object ProcessId,ParentProcessId,Name | Format-Table
-            if ($result -ne 0) { exit $result }
-          }
 
   gate:
     name: CI

@@ -98,30 +98,7 @@ export function createPortableOutput({ runtime, io, baseUrl, sendCdp }) {
       const deadline = Date.now() + RENDER_TIMEOUT_MS;
       while (job.status === "pending" && Date.now() < deadline) await delay(25);
       if (job.status !== "ready") {
-        let detail = "";
-        if (kind === "capture" && job.status === "pending") {
-          try {
-            const result = await Promise.race([
-              sendCdp(browser.handle, "Runtime.evaluate", {
-                expression: `JSON.stringify({
-                  stage: window.__captureDiagnostic || "not-started",
-                  document: document.readyState,
-                  fonts: document.fonts?.status,
-                  ready: document.documentElement.hasAttribute("data-capture-ready"),
-                  error: document.documentElement.hasAttribute("data-capture-error"),
-                  dataRequests: performance.getEntriesByType("resource").filter(e => e.name.includes("/export-data?")).length,
-                  statusRequests: performance.getEntriesByType("resource").filter(e => e.name.includes("/export-status?")).length
-                })`,
-                returnByValue: true,
-              }),
-              delay(5_000).then(() => { throw new Error("diagnostic CDP request timed out"); }),
-            ]);
-            detail = ` Capture diagnostics: ${result.result?.value ?? "unavailable"}`;
-          } catch (error) {
-            detail = ` Capture diagnostics failed: ${error.message}`;
-          }
-        }
-        throw new Error(job.error || `Browser rendering did not finish within ${RENDER_TIMEOUT_MS / 1000} seconds.${detail}`);
+        throw new Error(job.error || `Browser rendering did not finish within ${RENDER_TIMEOUT_MS / 1000} seconds.`);
       }
       return await operation({ send: (method, parameters = {}) => sendCdp(browser.handle, method, parameters) }, job);
     } finally {
