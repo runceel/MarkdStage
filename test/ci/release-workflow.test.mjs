@@ -38,6 +38,51 @@ test("recovery verifies rather than republishes npm and retains Marketplace prot
   assert.match(workflow, /refs\/tags\/\$\{releaseTag\}/);
 });
 
+test("npm artifact downloads wait for 404 propagation without masking other failures", () => {
+  const downloadFunction = workflow.match(
+    /          download_when_available\(\) \{\n[\s\S]*?\n          \}/,
+  )?.[0]?.replace(/^          /gm, "");
+  assert.ok(downloadFunction, "expected the npm artifact download function");
+  assert.match(workflow, /download_when_available tarball "\$registry_tarball"/);
+  assert.match(workflow, /download_when_available attestations "\$attestations_url"/);
+
+  const script = `
+set -euo pipefail
+counter=$(mktemp)
+echo 0 > "$counter"
+trap 'echo "attempts=$(cat "$counter")"; rm -f "$counter"' EXIT
+curl() {
+  local count
+  count=$(cat "$counter")
+  count=$((count + 1))
+  echo "$count" > "$counter"
+  case "$CASE" in
+    delayed) if [ "$count" -lt 3 ]; then printf 404; else printf 200; fi ;;
+    missing) printf 404 ;;
+    forbidden) printf 403 ;;
+    transport) return 7 ;;
+  esac
+}
+sleep() { :; }
+${downloadFunction}
+download_when_available artifact example.invalid ignored
+`;
+  for (const [scenario, success, attempts] of [
+    ["delayed", true, 3],
+    ["missing", false, 60],
+    ["forbidden", false, 1],
+    ["transport", false, 1],
+  ]) {
+    const result = spawnSync("bash", ["-s"], {
+      input: script,
+      encoding: "utf8",
+      env: { ...process.env, CASE: scenario },
+    });
+    assert.equal(result.status === 0, success, `${scenario}: ${result.stderr || result.stdout}`);
+    assert.match(result.stdout, new RegExp(`attempts=${attempts}\\b`), scenario);
+  }
+});
+
 test("npm provenance verification accepts the registry's hexadecimal SLSA digest", () => {
   const script = workflow.match(
     /node - "\$RUNNER_TEMP\/markdstage-attestations\.json"[\s\S]*?<<'NODE'\n([\s\S]*?)\n          NODE/,
